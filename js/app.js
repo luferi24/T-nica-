@@ -1,7 +1,7 @@
 // Tónica — arranque, navegación por pestañas (pilas estilo iOS), barra flotante y mini reproductor.
 import { h, ic, toast, closeAllSheets, $ } from './ui.js';
 import { settings, bus, progress, requestPersistence } from './store.js';
-import { unlock, metronome } from './audio.js';
+import { unlock, metronome, engine, mic } from './audio.js';
 
 export const TABS = [
   { id: 'inicio', label: 'Inicio', icon: 'home' },
@@ -110,9 +110,9 @@ function setBackLabel(page, prev) {
   if (prev) { page.back.hidden = false; page.back.querySelector('span').textContent = prev.title || 'Atrás'; }
   else page.back.hidden = true;
 }
-function show(page) { page.el.classList.remove('under'); page.onShow && page.onShow(); recordRecent(page); }
-function hide(page) { page.onHide && page.onHide(); }
-function destroy(page) { try { page.onHide && page.onHide(); page.destroy && page.destroy(); } catch (e) { console.error(e); } page.el.remove(); }
+function show(page) { page.el.classList.remove('under'); if (!page._shown) { page._shown = true; page.onShow && page.onShow(); } recordRecent(page); }
+function hide(page) { if (page._shown) { page._shown = false; page.onHide && page.onHide(); } }
+function destroy(page) { try { hide(page); page.destroy && page.destroy(); } catch (e) { console.error(e); } page.el.remove(); }
 function recordRecent(page) {
   if (page.recent) progress.addRecent({ ...page.recent, route: page.path, params: page.params });
   syncHash(page);
@@ -199,7 +199,7 @@ export const nav = {
     const stack = state.stacks[state.tab];
     if (!stack || stack.length < 2) return false;
     const top = stack.pop(), prev = stack[stack.length - 1];
-    top.onHide && top.onHide();
+    hide(top);
     top.el.classList.add('popping');
     prev.el.classList.remove('under', 'covered'); prev.el.classList.add('uncovered');
     setTimeout(() => { destroy(top); prev.el.classList.remove('uncovered'); }, 330);
@@ -340,7 +340,7 @@ const darkMQ = matchMedia('(prefers-color-scheme: dark)');
 export function applyAppearance() {
   const r = document.documentElement;
   const mode = settings.get('mode') === 'auto' ? (darkMQ.matches ? 'dark' : 'light') : settings.get('mode');
-  r.dataset.theme = settings.get('theme'); r.dataset.mode = mode;
+  r.dataset.theme = settings.get('theme'); r.dataset.mode = mode; r.dataset.bg = settings.get('background') || 'default';
   r.style.setProperty('--ts', settings.get('textScale') || 1);
   const acc = settings.get('accent');
   if (acc) {
@@ -356,10 +356,48 @@ export function applyAppearance() {
 }
 darkMQ.addEventListener && darkMQ.addEventListener('change', applyAppearance);
 bus.on('settings', ch => {
-  if (['theme', 'mode', 'accent', 'textScale'].some(k => k in ch)) applyAppearance();
+  if (['theme', 'mode', 'accent', 'textScale', 'background'].some(k => k in ch)) applyAppearance();
   if ('assistant' in ch) { paintFab(); }
   if ('notation' in ch || 'degrees' in ch || 'hand' in ch) bus.emit('notation');
 });
+
+/* ---------- Salir y volver a la app ---------- */
+let wentAway = false;
+function appHidden() {
+  if (wentAway) return;
+  wentAway = true;
+  const p = nav.current();
+  if (!settings.get('bgAudio')) {
+    try { p && hide(p); } catch (e) { console.error(e); }
+    bus.emit('app:hidden');
+    if (metronome.state.running) metronome.stop();
+    import('./player.js').then(m => { if (m.player.playing) m.player.pause(); });
+    const c = engine.existing; if (c && c.state === 'running') c.suspend().catch(() => {});
+  }
+}
+function appVisible() {
+  if (!wentAway) return;
+  wentAway = false;
+  const c = engine.existing; if (c && c.state !== 'running') c.resume().catch(() => {});
+  if (!settings.get('bgAudio')) { const p = nav.current(); try { p && show(p); } catch (e) { console.error(e); } }
+  bus.emit('app:visible');
+}
+document.addEventListener('visibilitychange', () => (document.hidden ? appHidden() : appVisible()));
+window.addEventListener('pagehide', appHidden);
+window.addEventListener('pageshow', () => { if (!document.hidden) appVisible(); });
+
+/* ---------- Micrófono: modo «Siempre activo» ---------- */
+function applyMicMode() {
+  const always = settings.get('micMode') === 'always';
+  mic.setKeep(always);
+  if (always && localStorage.getItem('tonica.mic') === '1' && !mic.active) {
+    const go = () => { mic.open().then(() => mic.close()).catch(() => {}); };
+    // iOS solo permite activar el audio tras un toque
+    window.addEventListener('pointerdown', go, { once: true, passive: true });
+  }
+}
+bus.on('settings', ch => { if ('micMode' in ch) applyMicMode(); });
+bus.on('app:visible', () => { if (settings.get('micMode') === 'always') applyMicMode(); });
 
 /* ---------- Tiempo de práctica ---------- */
 setInterval(() => {
@@ -383,6 +421,7 @@ async function boot() {
   const start = parseHash();
   await nav.go(start ? start.path : 'inicio', start ? start.params : {});
   requestPersistence();
+  applyMicMode();
   if (!settings.get('onboarded')) setTimeout(() => import('./views/settings.js').then(m => m.openOnboarding()), 400);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   window.addEventListener('hashchange', () => { if (location.hash === lastHash) return; const p = parseHash(); if (p) nav.go(p.path, p.params); });
