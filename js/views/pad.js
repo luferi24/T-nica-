@@ -3,7 +3,7 @@ import { h, ic, segmented, chips, slider, sheet, toast, tip, onLongPress, pickFi
 import { bus, settings } from '../store.js';
 import { noteName } from '../theory.js';
 import { unlock } from '../audio.js';
-import { pad, PRESETS, VOICINGS, BUILTIN, CELL_COLORS, extFor } from '../pad.js';
+import { pad, PRESETS, VOICINGS, BUILTIN, CELL_COLORS, SOUND_CATS, REVERBS, DELAY_DIVS, extFor } from '../pad.js';
 
 const stepper = (value, { min, max, step = 1, fmt = v => v, onChange }) => {
   const val = h('span.semibold.tnum', { style: 'min-width:48px;text-align:center' }, fmt(value));
@@ -13,7 +13,9 @@ const stepper = (value, { min, max, step = 1, fmt = v => v, onChange }) => {
 
 /* ---------- Controles de equipo: perilla, botón con LED, pantalla ---------- */
 // Perilla: se gira deslizando el dedo hacia arriba/abajo (o a los lados). Con teclado: flechas.
-export function knob({ label, value, min = 0, max = 1, fmt, onInput }) {
+export function knob({ label, value, min = 0, max = 1, fmt, onInput, log = false, bipolar = false }) {
+  const toT = v => log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min);
+  const toV = t => log ? min * Math.pow(max / min, t) : min + t * (max - min);
   const C = 32, R = 25, A0 = -135, A1 = 135;
   const xy = (deg, r) => { const a = (deg - 90) * Math.PI / 180; return [C + r * Math.cos(a), C + r * Math.sin(a)]; };
   const arc = (a0, a1, r) => { const [x0, y0] = xy(a0, r), [x1, y1] = xy(a1, r); return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
@@ -22,19 +24,22 @@ export function knob({ label, value, min = 0, max = 1, fmt, onInput }) {
   const out = h('div.kn-out.tnum');
   const el = h('div.knob', { role: 'slider', tabindex: '0', 'aria-label': label, 'aria-valuemin': min, 'aria-valuemax': max }, dial, out, h('div.kn-label', label));
   const arcEl = dial.querySelector('.kn-arc'), rot = dial.querySelector('.kn-rot');
-  const show = v => fmt ? fmt(v) : Math.round((v - min) / (max - min) * 100);
+  const show = v => fmt ? fmt(v) : Math.round(toT(v) * 100);
   const paint = () => {
-    const t = (value - min) / (max - min), a = A0 + t * (A1 - A0);
-    arcEl.setAttribute('d', t > .004 ? arc(A0, a, R) : ''); rot.style.transform = `rotate(${a}deg)`;
+    const t = toT(value), a = A0 + t * (A1 - A0);
+    if (bipolar) arcEl.setAttribute('d', Math.abs(a) > 1 ? arc(Math.min(0, a), Math.max(0, a), R) : ''); // desde el centro (0 dB)
+    else arcEl.setAttribute('d', t > .004 ? arc(A0, a, R) : '');
+    rot.style.transform = `rotate(${a}deg)`;
     out.textContent = show(value); el.setAttribute('aria-valuenow', value.toFixed(2)); el.setAttribute('aria-valuetext', String(show(value)));
   };
   const set = v => { const nv = Math.max(min, Math.min(max, v)); if (nv === value) return; value = nv; paint(); onInput(value); };
   let drag = null;
   el.addEventListener('pointerdown', e => { e.preventDefault(); el.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, v: value }; el.classList.add('turning'); });
-  el.addEventListener('pointermove', e => { if (!drag) return; set(drag.v + ((drag.y - e.clientY) + (e.clientX - drag.x) * .6) / 170 * (max - min)); });
+  el.addEventListener('pointermove', e => { if (!drag) return; set(toV(Math.max(0, Math.min(1, toT(drag.v) + ((drag.y - e.clientY) + (e.clientX - drag.x) * .6) / 170)))); });
   const end = () => { drag = null; el.classList.remove('turning'); };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-  el.addEventListener('keydown', e => { const st = (max - min) / 20; if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { set(value + st); e.preventDefault(); } if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { set(value - st); e.preventDefault(); } });
+  el.addEventListener('keydown', e => { const d = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? .05 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -.05 : 0; if (d) { set(toV(Math.max(0, Math.min(1, toT(value) + d)))); e.preventDefault(); } });
+  el.addEventListener('dblclick', () => { if (el.dataset.def != null) set(+el.dataset.def); });
   paint();
   el.set = v => { value = v; paint(); };
   return el;
@@ -48,10 +53,15 @@ function hwGroup(options, value, onChange, cls = '') {
   el.set(value);
   return el;
 }
-function hwStep(label, value, { min, max, step = 1, fmt = v => v, onChange }) {
+function hwStep(label, value, { min, max, step = 1, values, fmt = v => v, onChange }) {
   const val = h('span.hs-val.tnum', fmt(value));
-  const set = v => { value = Math.max(min, Math.min(max, v)); val.textContent = fmt(value); onChange(value); };
-  return h('div.hw-step', h('span.hs-l', label), h('button.hw-btn.sq', { type: 'button', 'aria-label': label + ' menos', onclick: () => set(value - step) }, ic('minus')), val, h('button.hw-btn.sq', { type: 'button', 'aria-label': label + ' más', onclick: () => set(value + step) }, ic('plus')));
+  const move = dir => {
+    if (values) { let i = values.findIndex(x => x >= value); if (i < 0) i = values.length - 1; if (values[i] !== value && dir < 0) i++; return values[Math.max(0, Math.min(values.length - 1, i + dir))]; }
+    return Math.max(min, Math.min(max, value + dir * step));
+  };
+  const set = v => { value = v; val.textContent = fmt(value); onChange(value); };
+  const el = h('div.hw-step', h('span.hs-l', label), h('button.hw-btn.sq', { type: 'button', 'aria-label': label + ' menos', onclick: () => set(move(-1)) }, ic('minus')), val, h('button.hw-btn.sq', { type: 'button', 'aria-label': label + ' más', onclick: () => set(move(1)) }, ic('plus')));
+  return el;
 }
 const keyColor = k => `hsl(${(k * 7 % 12) * 30} 88% 62%)`; // un color por nota, en el orden del círculo de quintas
 
@@ -59,6 +69,7 @@ export function padView(ctx) {
   const cfg = pad.cfg;
   const root = h('div.padview');
   const kn = k => noteName(k, { flats: [3, 8, 10].includes(k) });
+  const fmtT = v => v < 1 ? Math.round(v * 1000) + ' ms' : (v < 10 && v % 1 ? v.toFixed(1) : Math.round(v)) + ' s';
 
   /* ====== Equipo 1: colchón ====== */
   const led1 = h('i.dev-led');
@@ -67,12 +78,15 @@ export function padView(ctx) {
   const paintLcd = () => {
     lcdKey.textContent = pad.key != null ? kn(pad.key) : '—';
     lcdL1.textContent = PRESETS[cfg.preset].name.toUpperCase() + ' · ' + VOICINGS[cfg.voicing].name.toUpperCase();
-    lcdL2.textContent = 'FUNDIDO ' + cfg.fade + ' s · OCTAVA ' + (cfg.octave > 0 ? '+' : '') + cfg.octave;
+    const mode = cfg.ambMode === 'press' ? 'MANTENER' : cfg.ambMode === 'timed' ? 'POR TIEMPO ' + fmtT(cfg.ambTime) : 'SOSTENIDO';
+    lcdL2.textContent = mode + ' · OCT ' + (cfg.octave > 0 ? '+' : '') + cfg.octave;
   };
   const keysEl = h('div.pad-keys');
   const keyBtns = [...Array(12).keys()].map(k => {
     const b = h('button.pad-key', { type: 'button', style: `--pc:${keyColor(k)}`, 'aria-label': 'Colchón en ' + noteName(k) }, h('span.pk-num', String(k + 1)), h('span.pk-n', kn(k)));
     b.addEventListener('pointerdown', e => { e.preventDefault(); unlock(); pad.playKey(k); });
+    const rel = () => pad.releaseKey(k); // en modo «Mantener» suena solo mientras lo tienes presionado
+    b.addEventListener('pointerup', rel); b.addEventListener('pointercancel', rel); b.addEventListener('pointerleave', rel);
     keysEl.appendChild(b); return b;
   });
   const set = (patch) => { pad.set(patch); paintLcd(); };
@@ -82,6 +96,11 @@ export function padView(ctx) {
     h('button.hw-btn', { type: 'button', onclick: async () => { const f = await pickFile('audio/*'); if (f) { await pad.setAmbientAudio(f); toast('Colchón cargado', { icon: 'pad' }); } } }, ic('upload'), h('span', 'Cargar audio')),
     h('button.hw-btn', { type: 'button', onclick: () => recordSheet('Grabar colchón', blob => pad.setAmbientAudio(blob)) }, ic('record'), h('span', 'Grabar entrada')));
   const customHint = h('div.dev-hint', 'Usa un colchón en Do: Tónica lo lleva a las demás tonalidades.');
+  const MODE_HINT = { latch: 'Toca una nota y queda sonando; tócala otra vez para pararla.', press: 'Suena solo mientras mantienes presionado el pad.', timed: 'Suena el tiempo que elijas en «Duración» y se apaga sola con la salida.' };
+  const modeHint = h('div.dev-hint');
+  const durStep = hwStep('Duración', cfg.ambTime, { values: [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45, 60, 90, 120], fmt: fmtT, onChange: v => set({ ambTime: v }) });
+  const paintMode = () => { modeHint.textContent = MODE_HINT[cfg.ambMode]; durStep.classList.toggle('off', cfg.ambMode !== 'timed'); };
+  const modeG = hwGroup([{ value: 'latch', label: 'Sostenido' }, { value: 'press', label: 'Mantener' }, { value: 'timed', label: 'Por tiempo' }], cfg.ambMode, v => { pad.stopAmbient(); set({ ambMode: v }); paintMode(); }, 'g3');
   const paintCustom = () => { customRow.hidden = customHint.hidden = cfg.preset !== 'custom'; };
   paintCustom();
   root.append(h('section.pad-device', { 'aria-label': 'Colchón' },
@@ -95,9 +114,16 @@ export function padView(ctx) {
     h('div.dev-well', keysEl),
     h('div.dev-label', 'Sonido'), presetG, customRow, customHint,
     h('div.dev-label', 'Acorde'), voicingG,
+    h('div.dev-label', 'Disparo'), modeG, modeHint,
+    h('div.knobs.k2',
+      knob({ label: 'Graves', value: cfg.ambLow, min: -12, max: 12, bipolar: true, fmt: v => (v > 0 ? '+' : '') + Math.round(v), onInput: v => pad.set({ ambLow: v }) }),
+      knob({ label: 'Agudos', value: cfg.ambHigh, min: -12, max: 12, bipolar: true, fmt: v => (v > 0 ? '+' : '') + Math.round(v), onInput: v => pad.set({ ambHigh: v }) }),
+      knob({ label: 'Entrada', value: cfg.attack, min: .05, max: 12, log: true, fmt: fmtT, onInput: v => pad.set({ attack: v }) }),
+      knob({ label: 'Salida', value: cfg.release, min: .1, max: 15, log: true, fmt: fmtT, onInput: v => pad.set({ release: v }) })),
     h('div.hw-steps',
-      hwStep('Fundido', cfg.fade, { min: 1, max: 12, fmt: v => v + ' s', onChange: v => set({ fade: v }) }),
+      durStep,
       hwStep('Octava', cfg.octave, { min: -2, max: 1, fmt: v => (v > 0 ? '+' : '') + v, onChange: v => set({ octave: v }) }))));
+  paintMode();
 
   /* ====== Equipo 2: muestras ====== */
   let editMode = false;
@@ -193,24 +219,94 @@ export function padView(ctx) {
   root.append(h('div.pad-tip', tip('<b>Estéreo</b>: cable del iPhone a la consola (adaptador de audífonos o interfaz USB). <b>Dividida</b>: cable Y de 3,5 mm a dos plugs: el izquierdo (pad) a la consola y el derecho (clic) a tus audífonos o in-ears. Para grabar una entrada (consola, instrumento) en un pad, conecta una interfaz de audio USB.', { icon: 'info' })));
 
   function cellSheet(cell) {
-    const s = sheet({ title: cell.sound || cell.custom ? 'Editar celda' : 'Agregar sonido', size: 'large', onClose: paintGrid });
+    const fx = () => pad.fx(cell);
+    const s = sheet({ title: cell.sound || cell.custom ? 'Editar pad' : 'Agregar sonido', size: 'large', onClose: paintGrid, right: h('button.btn.plain', { type: 'button', onclick: () => { unlock(); pad.trigger(cell); } }, ic('play'), 'Probar') });
+    const fmtS = v => v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(v < 10 ? 1 : 0) + ' s';
+    const fmtDb = v => (v > 0 ? '+' : '') + (Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v)) + ' dB';
+    const fmtHz = v => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + ' kHz' : Math.round(v) + ' Hz';
+    // control deslizante con valor visible; «log» para frecuencias y tiempos
+    const param = (label, { min, max, step = .01, value, fmt, log = false, onInput }) => {
+      const out = h('span.prm-v.tnum', fmt(value));
+      const toT = v => log ? Math.log(v / min) / Math.log(max / min) : v;
+      const toV = t => log ? min * Math.pow(max / min, t) : t;
+      const sl = slider({ min: log ? 0 : min, max: log ? 1 : max, step: log ? .001 : step, value: toT(value), label, onInput: x => { const v = toV(x); out.textContent = fmt(v); onInput(v); drawEq(); } });
+      return h('div.prm', h('div.prm-h', h('span', label), out), sl);
+    };
+    const group = (title, ...kids) => h('div.prm-group', h('div.prm-title', title), ...kids);
+    // curva del ecualizador (respuesta real de los filtros)
+    const eqCanvas = h('canvas.eq-curve', { height: 96 });
+    let oac = null;
+    function drawEq() {
+      const W = eqCanvas.clientWidth; if (!W) return;
+      const dpr = Math.min(2, devicePixelRatio || 1), H = 96;
+      if (eqCanvas.width !== W * dpr) { eqCanvas.width = W * dpr; eqCanvas.height = H * dpr; }
+      const g = eqCanvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      try { oac = oac || new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 128, 44100); } catch (e) { return; }
+      const f = fx(), N = 160, fr = new Float32Array(N), mag = new Float32Array(N), ph = new Float32Array(N), tot = new Float32Array(N);
+      for (let i = 0; i < N; i++) fr[i] = 20 * Math.pow(1000, i / (N - 1));
+      [['highpass', f.hpf, 0, .707], ['lowshelf', 180, f.low, .707], ['peaking', 1000, f.mid, .9], ['highshelf', 5000, f.high, .707], ['lowpass', f.lpf, 0, .707]].forEach(([type, fq, gain, q]) => {
+        const b = oac.createBiquadFilter(); b.type = type; b.frequency.value = fq; b.gain.value = gain; b.Q.value = q; b.getFrequencyResponse(fr, mag, ph);
+        for (let i = 0; i < N; i++) tot[i] += 20 * Math.log10(Math.max(1e-4, mag[i]));
+      });
+      const cs = getComputedStyle(eqCanvas), acc = cs.getPropertyValue('--accent').trim() || '#FA2D48', lab = cs.getPropertyValue('--label-3').trim() || 'rgba(127,127,127,.4)';
+      const y = db => H / 2 - Math.max(-18, Math.min(18, db)) / 18 * (H / 2 - 6), x = i => i / (N - 1) * W;
+      g.strokeStyle = lab; g.lineWidth = 1; g.globalAlpha = .5;
+      [100, 1000, 10000].forEach(hz => { const xx = Math.log(hz / 20) / Math.log(1000) * W; g.beginPath(); g.moveTo(xx, 0); g.lineTo(xx, H); g.stroke(); });
+      g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke(); g.globalAlpha = 1;
+      g.fillStyle = lab; g.font = '9px system-ui'; [['100', 100], ['1k', 1000], ['10k', 10000]].forEach(([t, hz]) => g.fillText(t, Math.log(hz / 20) / Math.log(1000) * W + 3, H - 4));
+      g.beginPath(); for (let i = 0; i < N; i++) { const yy = y(tot[i]); i ? g.lineTo(x(i), yy) : g.moveTo(x(i), yy); }
+      g.strokeStyle = acc; g.lineWidth = 2.2; g.stroke();
+      g.lineTo(W, H / 2); g.lineTo(0, H / 2); g.closePath(); g.globalAlpha = .16; g.fillStyle = acc; g.fill(); g.globalAlpha = 1;
+    }
     const draw = () => {
+      const f = fx();
       const nameIn = h('input.field', { value: cell.name, placeholder: 'Nombre', oninput: e => pad.updateCell(cell, { name: e.target.value }) });
-      s.setContent(h('div.pad.stack', { style: 'padding-bottom:24px' },
+      const cats = SOUND_CATS.map(([cat, label]) => h('div.snd-cat', h('div.prm-sub', label), h('div.chips.wrap', { style: 'padding:0' },
+        Object.entries(BUILTIN).filter(([, v]) => v.cat === cat).map(([k, v]) => h('button.chip.sm' + (!cell.custom && cell.sound === k ? '.on' : ''), { type: 'button', onclick: () => { pad.setBuiltin(cell, k); unlock(); pad.trigger(cell); draw(); } }, v.name)))));
+      const dB = 20 * Math.log10(Math.max(.001, cell.vol / .9));
+      const divs = Object.keys(DELAY_DIVS);
+      s.setContent(h('div.pad.stack.cell-sheet', { style: 'padding-bottom:28px' },
         nameIn,
-        h('div', h('div.small.muted', 'Color'), h('div.flex.wrap.mt-8', { style: 'gap:10px' }, CELL_COLORS.map(c => h('button.swatch' + (cell.color === c ? '.on' : ''), { type: 'button', style: `background:${c};width:32px;height:32px`, 'aria-label': 'Color', onclick: () => { pad.updateCell(cell, { color: c }); draw(); } })))),
-        h('div', h('div.small.muted', { style: 'margin-bottom:6px' }, 'Modo'), segmented([{ value: 'oneshot', label: 'Una vez' }, { value: 'loop', label: 'Bucle' }, { value: 'hold', label: 'Mantener' }], cell.mode, v => pad.updateCell(cell, { mode: v }), 'flush')),
-        h('div', h('div.small.muted', 'Volumen'), slider({ min: 0, max: 1.4, step: .01, value: cell.vol, onInput: v => pad.updateCell(cell, { vol: v }) })),
-        h('div.flex.between', h('span.small.muted', 'Tono (semitonos)'), stepper(cell.pitch || 0, { min: -12, max: 12, fmt: v => (v > 0 ? '+' : '') + v, onChange: v => pad.updateCell(cell, { pitch: v }) })),
-        h('div', h('div.small.muted', { style: 'margin-bottom:8px' }, 'Sonidos incluidos'), h('div.chips.wrap', { style: 'padding:0' }, Object.entries(BUILTIN).map(([k, v]) => h('button.chip.sm' + (!cell.custom && cell.sound === k ? '.on' : ''), { type: 'button', onclick: () => { pad.setBuiltin(cell, k); unlock(); pad.trigger(cell); draw(); } }, v.name)))),
+        h('div', h('div.flex.wrap', { style: 'gap:10px' }, CELL_COLORS.map(c => h('button.swatch' + (cell.color === c ? '.on' : ''), { type: 'button', style: `background:${c};width:30px;height:30px`, 'aria-label': 'Color', onclick: () => { pad.updateCell(cell, { color: c }); draw(); } })))),
+        group('Sonido', ...cats,
+          h('div.btn-row', { style: 'padding:0' },
+            h('button.btn.tinted', { type: 'button', onclick: async () => { const fl = await pickFile('audio/*'); if (fl) { await pad.setCellAudio(cell, fl, fl.name.replace(/\.[^.]+$/, '')); toast('Audio cargado', { icon: 'fileAudio' }); draw(); } } }, ic('upload'), 'Cargar audio'),
+            h('button.btn.tinted', { type: 'button', onclick: () => recordSheet('Grabar en «' + (cell.name || 'pad') + '»', async blob => { await pad.setCellAudio(cell, blob, 'Grabación'); draw(); }) }, ic('record'), 'Grabar'))),
+        group('Disparo',
+          segmented([{ value: 'oneshot', label: 'Una vez' }, { value: 'loop', label: 'Bucle' }, { value: 'hold', label: 'Mantener' }], cell.mode, v => pad.updateCell(cell, { mode: v }), 'flush'),
+          h('div.flex.between', h('div', h('div', 'Al revés'), h('div.small.muted', 'Reproduce el sonido de atrás hacia adelante')), h('label.switch', h('input', { type: 'checkbox', checked: f.reverse, onchange: e => pad.setFx(cell, { reverse: e.target.checked }) }), h('span.sw-track'), h('span.sw-knob')))),
+        group('Nivel y duración',
+          param('Ganancia', { min: -30, max: 12, step: .5, value: Math.max(-30, Math.min(12, dB)), fmt: fmtDb, onInput: v => pad.updateCell(cell, { vol: .9 * Math.pow(10, v / 20) }) }),
+          param('Entrada (ataque)', { min: 0, max: 2, step: .01, value: f.attack, fmt: v => v < .005 ? 'Inmediata' : fmtS(v), onInput: v => pad.setFx(cell, { attack: v }) }),
+          param('Duración', { min: 0, max: 10, step: .05, value: f.length, fmt: v => v < .05 ? 'Completa' : fmtS(v), onInput: v => pad.setFx(cell, { length: v < .05 ? 0 : v }) }),
+          param('Salida (desvanecer)', { min: .01, max: 4, value: Math.max(.01, f.release), log: true, fmt: fmtS, onInput: v => pad.setFx(cell, { release: v }) }),
+          h('div.small.muted', 'Duración «Completa» deja sonar el audio entero. Si eliges un tiempo, se corta ahí con la salida que pongas.')),
+        group('Tono y tempo',
+          h('div.flex.between', h('span', 'Tono (semitonos)'), stepper(cell.pitch || 0, { min: -12, max: 12, fmt: v => (v > 0 ? '+' : '') + v, onChange: v => pad.updateCell(cell, { pitch: v }) })),
+          param('Velocidad', { min: .5, max: 2, value: f.speed, log: true, fmt: v => '×' + v.toFixed(2), onInput: v => pad.setFx(cell, { speed: v }) }),
+          h('div.flex.between', h('div', h('div', 'Tempo del pad'), h('div.small.muted', 'Lo siguen los loops, el delay y el clic')), stepper(cfg.bpm, { min: 40, max: 220, fmt: v => v + ' BPM', onChange: v => { pad.set({ bpm: v }); paintOut(); dlyInfo.textContent = delayInfo(); } }))),
+        group('Ecualizador', eqCanvas,
+          param('Graves', { min: -15, max: 15, step: .5, value: f.low, fmt: fmtDb, onInput: v => pad.setFx(cell, { low: v }) }),
+          param('Medios', { min: -15, max: 15, step: .5, value: f.mid, fmt: fmtDb, onInput: v => pad.setFx(cell, { mid: v }) }),
+          param('Agudos', { min: -15, max: 15, step: .5, value: f.high, fmt: fmtDb, onInput: v => pad.setFx(cell, { high: v }) }),
+          param('Cortar graves (pasa-altos)', { min: 20, max: 2000, value: f.hpf, log: true, fmt: v => v < 22 ? 'Apagado' : fmtHz(v), onInput: v => pad.setFx(cell, { hpf: v }) }),
+          param('Cortar agudos (pasa-bajos)', { min: 500, max: 20000, value: f.lpf, log: true, fmt: v => v > 19000 ? 'Apagado' : fmtHz(v), onInput: v => pad.setFx(cell, { lpf: v }) })),
+        group('Reverb',
+          segmented(Object.entries(REVERBS).map(([k, v]) => ({ value: k, label: v.name })), f.revType, v => pad.setFx(cell, { revType: v }), 'flush'),
+          param('Cantidad', { min: 0, max: 1, value: f.rev, fmt: v => Math.round(v * 100) + ' %', onInput: v => pad.setFx(cell, { rev: v }) })),
+        group('Delay (eco a tempo)',
+          segmented(divs.map(d => ({ value: d, label: d })), f.dlyDiv, v => { pad.setFx(cell, { dlyDiv: v }); dlyInfo.textContent = delayInfo(); }, 'flush'),
+          param('Cantidad', { min: 0, max: 1, value: f.dly, fmt: v => Math.round(v * 100) + ' %', onInput: v => pad.setFx(cell, { dly: v }) }),
+          param('Repeticiones', { min: 0, max: .9, value: f.dlyFb, fmt: v => Math.round(v * 100) + ' %', onInput: v => pad.setFx(cell, { dlyFb: v }) }),
+          dlyInfo),
         h('div.btn-row', { style: 'padding:0' },
-          h('button.btn.tinted', { type: 'button', onclick: async () => { const f = await pickFile('audio/*'); if (f) { await pad.setCellAudio(cell, f, f.name.replace(/\.[^.]+$/, '')); toast('Audio cargado', { icon: 'fileAudio' }); draw(); } } }, ic('upload'), 'Cargar audio'),
-          h('button.btn.tinted', { type: 'button', onclick: () => recordSheet('Grabar en «' + (cell.name || 'celda') + '»', async blob => { await pad.setCellAudio(cell, blob, 'Grabación'); draw(); }) }, ic('record'), 'Grabar')),
-        h('div.btn-row', { style: 'padding:0' },
-          h('button.btn', { type: 'button', onclick: () => { unlock(); pad.trigger(cell); } }, ic('play'), 'Probar'),
+          h('button.btn', { type: 'button', onclick: () => { pad.resetFx(cell); draw(); toast('Ajustes del pad restablecidos', { icon: 'undo' }); } }, ic('undo'), 'Restablecer'),
           (cell.sound || cell.custom) ? h('button.btn.danger', { type: 'button', onclick: async () => { await pad.clearCell(cell); draw(); } }, ic('trash'), 'Vaciar') : null),
       ));
+      requestAnimationFrame(drawEq);
     };
+    const delayInfo = () => { const f = fx(); const ms = Math.round(Math.min(2.9, DELAY_DIVS[f.dlyDiv] * 60 / cfg.bpm) * 1000); return `${f.dlyDiv} a ${cfg.bpm} BPM = ${ms} ms`; };
+    const dlyInfo = h('div.small.muted', delayInfo());
     draw();
   }
   function gridSheet() {
