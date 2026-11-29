@@ -1,0 +1,7 @@
+# torch y torchaudio (CPU) se instalan antes en el Dockerfile
+fastapi==0.110.0
+uvicorn[standard]==0.29.0
+python-multipart==0.0.9
+numpy<2
+demucs==4.0.1
+argostranslate==1.9.6
