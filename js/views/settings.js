@@ -1,0 +1,141 @@
+// Ajustes y bienvenida.
+import { h, ic, sheet, row, group, segmented, chips, toast, alertDialog, confirmDialog, saveFile, pickFile, tip } from '../ui.js';
+import { settings, bus, exportBackup, importBackup, clearAll, storageEstimate } from '../store.js';
+import { serverInfo, LANGS } from '../services.js';
+import { noteName } from '../theory.js';
+import { INSTRUMENTS, INSTRUMENT_ORDER } from '../content/lessons.js';
+import { cover } from '../covers.js';
+
+const THEMES = [
+  { id: 'apple', name: 'Apple Music', sub: 'Principal', prev: ['#ffffff', '#FA2D48', '#f2f2f7'], dprev: ['#000', '#FA2D48', '#1c1c1e'] },
+  { id: 'studio', name: 'Estudio', sub: 'Estilo Moises', prev: ['#EEF4F5', '#0BAFC0', '#fff'], dprev: ['#0C1316', '#3CD6E2', '#16212A'] },
+  { id: 'minimal', name: 'Minimal', sub: 'Sin distracciones', prev: ['#fff', '#111', '#f4f4f4'], dprev: ['#0a0a0a', '#f2f2f2', '#1c1c1c'] },
+  { id: 'stage', name: 'Escenario', sub: 'Alto contraste', prev: ['#fff', '#0033CC', '#f0f0f0'], dprev: ['#000', '#FFD60A', '#1a1a1a'] },
+];
+const ACCENTS = ['#FA2D48', '#FF2D55', '#FF9500', '#FFCC00', '#34C759', '#00C7BE', '#32ADE6', '#007AFF', '#5856D6', '#AF52DE', '#A2845E'];
+
+export function openSettings(section) {
+  const s = sheet({ title: 'Ajustes', size: 'large', className: 'settings-sheet', right: h('button.btn.plain', { type: 'button', onclick: () => s.close() }, 'OK') });
+  s.el.style.background = 'var(--bg-grouped)';
+  const render = () => {
+    const isDark = document.documentElement.dataset.mode === 'dark';
+    const themeCards = h('div.theme-cards', THEMES.map(t => {
+      const [bg, acc, card] = isDark ? t.dprev : t.prev;
+      return h('button.theme-card' + (settings.get('theme') === t.id ? '.on' : ''), { type: 'button', 'aria-label': 'Diseño ' + t.name, onclick: () => { settings.set('theme', t.id); render(); } },
+        h('div.tc-prev', { style: `background:${bg}` }, h('i', { style: `width:60%;background:${isDark ? '#fff' : '#000'};opacity:.85;height:10px` }), h('div', { style: 'display:flex;gap:6px' }, h('i', { style: `width:34px;height:34px;border-radius:7px;background:${acc}` }), h('i', { style: `width:34px;height:34px;border-radius:7px;background:${card}` }), h('i', { style: `width:34px;height:34px;border-radius:7px;background:${card}` })),
+          h('div.tc-dock', { style: `background:${card};box-shadow:0 0 0 1px rgba(127,127,127,.2)` })),
+        h('div.tc-l', t.name, h('small', t.sub)));
+    }));
+    const acc = settings.get('accent');
+    const swatches = h('div.swatches',
+      h('button.swatch.auto' + (!acc ? '.on' : ''), { type: 'button', 'aria-label': 'Color del diseño', onclick: () => { settings.set('accent', ''); render(); } }),
+      ...ACCENTS.map(c => h('button.swatch' + (acc === c ? '.on' : ''), { type: 'button', 'aria-label': 'Color ' + c, style: `background:${c}`, onclick: () => { settings.set('accent', c); render(); } })),
+      h('label.swatch' + (acc && !ACCENTS.includes(acc) ? '.on' : ''), { style: `background:${acc && !ACCENTS.includes(acc) ? acc : 'conic-gradient(#fff,#888,#fff)'}`, 'aria-label': 'Color personalizado' }, h('input', { type: 'color', value: acc || '#FA2D48', oninput: e => settings.set('accent', e.target.value), onchange: render })));
+    const serverStatus = h('div.small.muted', settings.get('serverUrl') ? '' : 'Sin servidor: la separación usa el modo aproximado y la traducción usa el servicio en línea.');
+    const urlIn = h('input.field', { type: 'url', placeholder: 'https://usuario-tonica.hf.space', value: settings.get('serverUrl'), autocapitalize: 'off', autocorrect: 'off', onchange: e => settings.set('serverUrl', e.target.value.trim().replace(/\/$/, '')) });
+    const tokIn = h('input.field', { type: 'password', placeholder: 'Clave de acceso (opcional)', value: settings.get('serverToken'), autocomplete: 'off', onchange: e => settings.set('serverToken', e.target.value.trim()) });
+    const testBtn = h('button.btn.tinted.sm', { type: 'button', onclick: async () => {
+      settings.set('serverUrl', urlIn.value.trim().replace(/\/$/, '')); settings.set('serverToken', tokIn.value.trim());
+      serverStatus.textContent = 'Conectando… (si el servidor estaba dormido puede tardar 1 minuto)';
+      try { const d = await serverInfo(); serverStatus.innerHTML = ''; serverStatus.append(h('span', { style: 'color:var(--green);font-weight:600' }, '● Conectado'), ` · Separación: ${d.separation ? 'sí' : 'no'} · Traducción: ${d.translate ? 'sí' : 'no'}${d.demo ? ' · modo demostración' : ''}`); }
+      catch (e) { serverStatus.innerHTML = ''; serverStatus.append(h('span', { style: 'color:var(--red);font-weight:600' }, '● Sin conexión'), ' · ' + e.message); }
+    } }, ic('refresh'), 'Probar conexión');
+
+    s.setContent(h('div', { style: 'padding-bottom:30px' },
+      h('div.group-wrap', { style: 'margin-top:4px' }, h('div.group-h', 'Diseño'), themeCards),
+      group([
+        h('div', { style: 'padding:12px 14px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Tono'), segmented([{ value: 'auto', label: 'Automático' }, { value: 'light', label: 'Claro' }, { value: 'dark', label: 'Oscuro' }], settings.get('mode'), v => { settings.set('mode', v); setTimeout(render, 30); }, 'flush')),
+        h('div', { style: 'padding:4px 0 0' }, h('div.small.muted', { style: 'padding:8px 16px 4px' }, 'Color de acento'), swatches),
+        h('div', { style: 'padding:4px 14px 12px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Tamaño del texto'), segmented([{ value: 1, label: 'Normal' }, { value: 1.08, label: 'Grande' }, { value: 1.16, label: 'Muy grande' }], settings.get('textScale'), v => settings.set('textScale', v), 'flush')),
+      ], { header: 'Apariencia' }),
+      group([
+        h('div', { style: 'padding:12px 14px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Notación de notas y acordes'), segmented([{ value: 'latin', label: 'Do · Re · Mi' }, { value: 'american', label: 'C · D · E' }], settings.get('notation'), v => settings.set('notation', v), 'flush')),
+        h('div', { style: 'padding:0 14px 12px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Grados'), segmented([{ value: 'roman', label: 'Romanos (I · ii · V7)' }, { value: 'nashville', label: 'Nashville (1 · 2m · 57)' }], settings.get('degrees'), v => settings.set('degrees', v), 'flush')),
+        h('div', { style: 'padding:0 14px 12px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Mano (diagramas y diapasón)'), segmented([{ value: 'right', label: 'Diestro' }, { value: 'left', label: 'Zurdo' }], settings.get('hand'), v => settings.set('hand', v), 'flush')),
+        row({ icon: 'hz', badge: true, iconColor: '#34C759', title: 'Afinación de referencia', value: noteName(9) + ' = ' + settings.get('refA') + ' Hz', onClick: () => refSheet(render) }),
+        h('div', { style: 'padding:10px 0 12px' }, h('div.small.muted', { style: 'padding:0 16px 8px' }, 'Instrumento principal'), chips(INSTRUMENT_ORDER.map(id => ({ value: id, label: INSTRUMENTS[id].name })), settings.get('mainInst'), v => settings.set('mainInst', v))),
+      ], { header: 'Música' }),
+      group([
+        row({ icon: 'sparkles', badge: true, iconColor: '#AF52DE', title: 'Asistente', subtitle: 'Te lleva a lo que pidas', chevron: false, trailing: h('label.switch', h('input', { type: 'checkbox', checked: settings.get('assistant'), onchange: e => settings.set('assistant', e.target.checked) }), h('span.sw-track'), h('span.sw-knob')) }),
+      ], { header: 'Asistente', footer: 'Funciona sin internet y sin cuentas: escribe o dicta lo que buscas («afinar bajo de 5 cuerdas», «metrónomo a 90») y te lleva ahí. Desactivado, el botón redondo queda como buscador.' }),
+      h('div.group-wrap', { id: 'server' }, h('div.group-h', 'Servidor de separación y traducción'), h('div.group', { style: 'padding:14px' },
+        h('div.stack', urlIn, tokIn), h('div.flex.between.mt-12', testBtn, h('button.btn.plain.sm', { type: 'button', onclick: serverGuide }, ic('book'), 'Guía paso a paso')), h('div.mt-8', serverStatus),
+        h('div.small.muted.mt-16', { style: 'margin-bottom:8px' }, 'Separar en'), segmented([{ value: 'htdemucs', label: '4 pistas (más precisa)' }, { value: 'htdemucs_6s', label: '6 pistas (+ guitarra y teclado)' }], settings.get('stemModel'), v => settings.set('stemModel', v), 'flush')),
+        h('div.group-f', 'Tu servidor usa Demucs (IA de separación) y Argos Translate. Puedes crearlo gratis en Hugging Face. Tus canciones solo se envían a tu servidor.')),
+      group([
+        h('div', { style: 'padding:10px 0 12px' }, h('div.small.muted', { style: 'padding:0 16px 8px' }, 'Traducir letras a'), chips(Object.entries(LANGS).map(([k, v]) => ({ value: k, label: v })), settings.get('transLang'), v => settings.set('transLang', v))),
+        h('div', { style: 'padding:0 14px 12px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Servicio de traducción'), segmented([{ value: 'auto', label: 'Automático' }, { value: 'server', label: 'Solo servidor' }, { value: 'online', label: 'Solo en línea' }], settings.get('transMode'), v => settings.set('transMode', v), 'flush')),
+      ], { header: 'Traducción', footer: 'Automático: usa tu servidor si está encendido; si no, el servicio gratuito MyMemory (≈5.000 caracteres al día).' }),
+      group([
+        row({ icon: 'download', badge: true, iconColor: '#007AFF', title: 'Exportar copia de seguridad', subtitle: 'Ajustes, progreso, proyectos, apartados y letras', onClick: async () => { const d = await exportBackup(); saveFile(new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' }), `tonica-copia-${new Date().toISOString().slice(0, 10)}.json`); } }),
+        row({ icon: 'upload', badge: true, iconColor: '#34C759', title: 'Importar copia de seguridad', onClick: async () => { const f = await pickFile('application/json,.json'); if (!f) return; try { await importBackup(JSON.parse(await f.text())); toast('Copia importada', { icon: 'checkCircle' }); render(); } catch (e) { toast(e.message, { icon: 'warn' }); } } }),
+        (() => { const r = row({ icon: 'folder', badge: true, iconColor: '#8E8E93', title: 'Almacenamiento usado', value: '…', chevron: false }); storageEstimate().then(e => { const v = r.querySelector('.row-v'); if (v) v.textContent = e ? (e.usage / 1048576).toFixed(0) + ' MB' + (e.quota ? ' de ' + (e.quota / 1073741824).toFixed(1) + ' GB' : '') : 'No disponible'; }); return r; })(),
+        row({ icon: 'trash', badge: true, iconColor: '#FF3B30', title: 'Borrar todos los datos', danger: true, onClick: async () => { if (await confirmDialog('¿Borrar todo?', 'Se eliminan canciones, proyectos, progreso y ajustes de este dispositivo. No se puede deshacer.', 'Borrar todo', true)) { await clearAll(); location.reload(); } } }),
+      ], { header: 'Datos', footer: 'Todo se guarda solo en este dispositivo. El audio de las canciones no se incluye en la copia.' }),
+      group([row({ icon: 'installIos', badge: true, iconColor: '#FA2D48', title: 'Instalar en el iPhone', subtitle: 'Agregar a la pantalla de inicio', onClick: installGuide })], { header: 'App' }),
+      group([
+        row({ icon: 'info', badge: true, iconColor: '#8E8E93', title: 'Acerca de Tónica', value: 'v1.0', onClick: about }),
+      ]),
+    ));
+    if (section === 'server') setTimeout(() => { const el = s.body.querySelector('#server'); el && el.scrollIntoView({ block: 'start' }); section = null; }, 350);
+  };
+  render();
+  const off = bus.on('settings', ch => { if ('mode' in ch || 'theme' in ch) setTimeout(render, 40); });
+  const oldClose = s.close; s.close = r => { off(); oldClose(r); };
+}
+
+function refSheet(onDone) {
+  const val = h('div.big-readout', settings.get('refA') + ' Hz');
+  const set = v => { v = Math.max(415, Math.min(466, Math.round(v))); settings.set('refA', v); val.textContent = v + ' Hz'; onDone && onDone(); };
+  sheet({ title: 'Afinación de referencia', size: 'medium', content: h('div.pad', val,
+    h('div.flex.mt-12', { style: 'justify-content:center' }, h('button.icon-btn.filled', { type: 'button', onclick: () => set(settings.get('refA') - 1) }, ic('minus')), h('button.icon-btn.filled', { type: 'button', onclick: () => set(settings.get('refA') + 1) }, ic('plus'))),
+    h('div.chips.mt-16', { style: 'justify-content:center;flex-wrap:wrap' }, [432, 438, 440, 442, 444].map(v => h('button.chip', { type: 'button', onclick: () => set(v) }, v + ' Hz')))) });
+}
+
+function serverGuide() {
+  sheet({ title: 'Crea tu servidor gratis', size: 'large', content: h('div.pad.stack', { style: 'padding-bottom:30px' },
+    h('p.prose', { html: 'Tu servidor separa las pistas con <b>Demucs</b> (la misma familia de modelos que usan apps profesionales) y traduce con <b>Argos Translate</b>. Ambos son libres y gratuitos.' }),
+    h('ol', { style: 'padding-left:22px;line-height:1.55;margin:0' },
+      h('li', { html: 'Crea una cuenta gratuita en <b>huggingface.co</b>.' }),
+      h('li', { html: 'Ve a <b>Spaces › Create new Space</b>. Ponle un nombre (por ejemplo <i>tonica</i>), elige <b>Docker</b> como SDK y el hardware gratuito <b>CPU basic</b>.' }),
+      h('li', { html: 'Sube los archivos de la carpeta <b>server/</b> de este proyecto (<i>app.py</i>, <i>requirements.txt</i>, <i>Dockerfile</i> y <i>README.md</i>). También puedes conectar el repositorio de GitHub.' }),
+      h('li', { html: 'Opcional pero recomendado: en <b>Settings › Variables and secrets</b> del Space crea un secreto <b>TONICA_TOKEN</b> con una clave. Escribe esa misma clave aquí en «Clave de acceso».' }),
+      h('li', { html: 'Espera a que el Space diga <b>Running</b> (la primera vez tarda unos minutos porque descarga los modelos).' }),
+      h('li', { html: 'Copia la dirección del Space: <b>https://TU-USUARIO-tonica.hf.space</b>, pégala en Ajustes › Servidor y toca <b>Probar conexión</b>.' })),
+    tip('En el plan gratuito una canción de 4 minutos tarda varios minutos en separarse. El Space se duerme si no se usa en 48 h; al despertar tarda un poco más.'),
+    tip('¿Prefieres tu computador? En <i>server/README.md</i> están los pasos para correrlo localmente y exponerlo con https usando Cloudflare Tunnel (el iPhone exige https).', { icon: 'info' }),
+  ) });
+}
+function installGuide() {
+  sheet({ title: 'Instalar en el iPhone', size: 'medium', content: h('div.pad.stack', { style: 'padding-bottom:24px' },
+    h('ol', { style: 'padding-left:22px;line-height:1.6;margin:0' },
+      h('li', { html: 'Abre Tónica en <b>Safari</b>.' }),
+      h('li', { html: 'Toca el botón <b>Compartir</b> (el cuadrado con la flecha hacia arriba).' }),
+      h('li', { html: 'Elige <b>Agregar a pantalla de inicio</b> y luego <b>Agregar</b>.' })),
+    tip('Así Tónica se abre a pantalla completa como una app, funciona sin conexión y tus datos quedan protegidos para que Safari no los borre.'),
+    h('p.small.muted', 'En Android: menú ⋮ de Chrome › Instalar aplicación.')) });
+}
+function about() {
+  sheet({ title: 'Acerca de Tónica', size: 'medium', content: h('div.pad.stack', { style: 'padding-bottom:24px' },
+    h('div', { style: 'width:96px;margin:0 auto' }, cover({ kind: 'studio', title: 'Tónica', variant: 'type' })),
+    h('p.center.semibold', 'Tónica 1.0'),
+    h('p.small.muted.center', 'Aprende, afina, transcribe, separa y crea música.'),
+    h('p.small.muted', { html: 'Letras: <b>LRCLIB</b> (base pública). Traducción en línea: <b>MyMemory</b>. Separación: <b>Demucs</b> (Meta, licencia MIT) en tu servidor. Traducción en servidor: <b>Argos Translate</b> (MIT). Todo lo demás —afinador, RTA, análisis de acordes, tono y tempo, síntesis de instrumentos— funciona en tu dispositivo.' })) });
+}
+
+/* ---------- Bienvenida ---------- */
+export function openOnboarding() {
+  let inst = settings.get('mainInst'), notation = settings.get('notation'), mode = settings.get('mode');
+  const s = sheet({ title: 'Bienvenido a Tónica', size: 'large', dismissable: false, left: h('span.ph') });
+  const draw = () => s.setContent(h('div', { style: 'padding-bottom:30px' },
+    h('p.center.muted', { style: 'padding:0 28px 6px;line-height:1.4' }, 'Aprende a tocar, afina tu instrumento, transcribe y separa canciones, y crea tus propias progresiones.'),
+    h('div.group-h', { style: 'padding:16px 30px 8px' }, '¿Qué quieres aprender primero?'),
+    h('div.carousel.s', INSTRUMENT_ORDER.map(id => h('button.tile', { type: 'button', style: inst === id ? 'outline:3px solid var(--accent);outline-offset:3px;border-radius:10px' : '', onclick: () => { inst = id; draw(); } }, cover({ kind: INSTRUMENTS[id].kind, title: INSTRUMENTS[id].name, variant: 'type' }), h('div.tile-t', INSTRUMENTS[id].name)))),
+    h('div.group-h', { style: 'padding:18px 30px 8px' }, '¿Cómo nombras las notas?'),
+    segmented([{ value: 'latin', label: 'Do · Re · Mi' }, { value: 'american', label: 'C · D · E' }], notation, v => { notation = v; }),
+    h('div.group-h', { style: 'padding:18px 30px 8px' }, 'Tono de la app'),
+    segmented([{ value: 'auto', label: 'Automático' }, { value: 'light', label: 'Claro' }, { value: 'dark', label: 'Oscuro' }], mode, v => { mode = v; settings.set('mode', v); }),
+    h('div.pad', { style: 'margin-top:28px' }, h('button.btn.filled.block', { type: 'button', style: 'height:54px', onclick: () => { settings.set({ mainInst: inst, notation, mode, onboarded: true }); s.close(); toast('¡Listo! Toca el botón ✦ para pedir lo que quieras', { icon: 'sparkles', ms: 3500 }); } }, 'Empezar')),
+    h('p.small.muted.center.mt-12', 'Puedes cambiar todo esto en Ajustes (el ícono de perfil arriba a la derecha).')));
+  draw();
+}

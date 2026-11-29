@@ -1,0 +1,24 @@
+{
+  "name": "Tónica",
+  "short_name": "Tónica",
+  "description": "Aprende guitarra, bajo, teclado, batería y canto; afina, transcribe y separa canciones, crea progresiones y mide frecuencias.",
+  "lang": "es",
+  "start_url": "./#/inicio",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#FA2D48",
+  "categories": ["music", "education", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Afinador", "url": "./#/afinar?modo=afinador", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Metrónomo", "url": "./#/estudio?seg=metronomo", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "RTA", "url": "./#/afinar?modo=rta", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
