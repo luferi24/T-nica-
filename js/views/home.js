@@ -20,6 +20,9 @@ const TOOLS = [
   { word: 'Letras', sub: 'Transcribir y traducir', icon: 'lyrics', g: 'linear-gradient(135deg,#5856D6,#007AFF)', route: 'canciones', params: { accion: 'enlace' } },
   { word: 'Grooves', sub: 'Ritmos de batería', icon: 'drums', g: 'linear-gradient(135deg,#FF9500,#FFCC00)', route: 'aprender/drums/grooves', params: {} },
   { word: 'Voz', sub: 'Rango y afinación', icon: 'voice', g: 'linear-gradient(135deg,#EC4899,#A855F7)', route: 'aprender/voice/rango', params: {} },
+  { word: 'Zona libre', sub: 'Tus letras y acordes', icon: 'notebook', g: 'linear-gradient(135deg,#FF9500,#FF2D55)', route: 'canciones/libre', params: {} },
+  { word: 'Proyec­tos', sub: 'Progresiones propias', icon: 'studio', g: 'linear-gradient(135deg,#0EA5E9,#6366F1)', route: 'estudio', params: { seg: 'proyectos' } },
+  { word: 'Círculo', sub: 'De quintas', icon: 'target', g: 'linear-gradient(135deg,#10B981,#14B8A6)', route: 'aprender/teoria/circulo', params: {} },
 ];
 
 export function homePage(params, nav) {

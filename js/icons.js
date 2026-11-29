@@ -49,6 +49,7 @@ const P = {
   repeat: '<path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H19M16 3l3 3-3 3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H5M8 21l-3-3 3-3" stroke-width="2"/>',
   loop: '<path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H19M16 3l3 3-3 3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H5M8 21l-3-3 3-3" stroke-width="2"/><text x="12" y="14.6" text-anchor="middle" font-size="6.5" font-weight="800" class="f" stroke="none">AB</text>',
   trash: '<path d="M4 6.5h16M9.5 6.5V4.8c0-.7.6-1.3 1.3-1.3h2.4c.7 0 1.3.6 1.3 1.3v1.7M6 6.5l.9 12.6c.1 1 .9 1.9 2 1.9h6.2c1.1 0 1.9-.9 2-1.9L18 6.5M10 10.5v6.5M14 10.5v6.5" stroke-width="1.9"/>',
+  notebook: '<rect x="6" y="2.8" width="14" height="18.4" rx="2.6" stroke-width="1.9"/><path d="M10 8h6.5M10 12h6.5M10 16h4" stroke-width="1.9"/><path d="M3.8 7h3.6M3.8 12h3.6M3.8 17h3.6" stroke-width="1.9"/>',
   pencil: '<path d="m15.5 4.5 4 4L9 19l-5 1 1-5z" stroke-width="1.9"/><path d="m13.5 6.5 4 4" stroke-width="1.9"/>',
   share: '<path d="M12 3v12M7.5 7.5 12 3l4.5 4.5" stroke-width="2"/><path d="M8 10.5H6.5c-1.1 0-2 .9-2 2v6.5c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2v-6.5c0-1.1-.9-2-2-2H16" stroke-width="2"/>',
   heart: '<path class="f" d="M12 20.5s-8.5-5-8.5-11a4.7 4.7 0 0 1 8.5-2.8 4.7 4.7 0 0 1 8.5 2.8c0 6-8.5 11-8.5 11z"/>',

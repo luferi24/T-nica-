@@ -5,7 +5,7 @@
    ========================================================================== */
 
 :root {
-  --app-v: "1.3.0"; /* debe coincidir con APP_V en js/app.js */
+  --app-v: "1.4.0"; /* debe coincidir con APP_V en js/app.js */
   --ts: 1;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -1519,3 +1519,45 @@ textarea.field { height: auto; min-height: 120px; padding: 12px 14px; line-heigh
 
 .hw-steps .hw-step { flex-wrap: wrap; justify-content: center; }
 .hw-steps .hs-l { flex-basis: 100%; text-align: center; padding: 2px 0 4px; }
+
+/* Pad: segunda fila de perillas, duración apagada y hoja de edición */
+.knobs.k2 { margin-top: 16px; }
+.hw-step.off { opacity: .4; }
+.cell-sheet .prm-group { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 16px; background: var(--surface); box-shadow: var(--card-shadow); }
+.cell-sheet .prm-title { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--label-2); }
+.cell-sheet .prm-sub { font-size: 11px; font-weight: 600; color: var(--label-2); margin-bottom: 6px; }
+.prm-h { display: flex; justify-content: space-between; align-items: baseline; font-size: .9em; margin-bottom: 4px; }
+.prm-v { font-family: var(--mono); font-size: .86em; color: var(--accent); font-weight: 600; }
+.eq-curve { width: 100%; height: 96px; display: block; border-radius: 10px; background: var(--fill-3); }
+
+/* ==========================================================================
+   Zona libre
+   ========================================================================== */
+.libre-row { --row-inset: 66px; }
+.libre-key { width: 44px; height: 44px; flex: none; border-radius: 11px; display: grid; place-items: center; font-weight: 800; font-size: .82em; letter-spacing: -.2px;
+  background: linear-gradient(135deg, #FF9500, #FF2D55); color: #fff; overflow: hidden; }
+.libre-key svg { width: 22px; height: 22px; }
+.libre-edit { display: flex; flex-direction: column; gap: 10px; padding: 6px var(--gutter) 24px; }
+.libre-edit .field { width: 100%; }
+.libre-title { font-size: 1.45em !important; font-weight: 700; height: 54px !important; }
+.libre-meta { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 8px; }
+.libre-meta label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.libre-label { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--label-2); margin-top: 6px; }
+.libre-area { min-height: 90px; resize: none; overflow: hidden; line-height: 1.55 !important; }
+.libre-area.mono { font-family: var(--mono); font-size: .9em; letter-spacing: 0; white-space: pre; overflow-x: auto; }
+.libre-saved { font-size: 12px; color: var(--label-3); text-align: center; margin-top: 8px; }
+.lr-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; padding: 10px var(--gutter);
+  background: var(--glass-strong); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border-bottom: .5px solid var(--sep); }
+.lr-grp { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.lr-grp b { font-size: 13px; }
+.libre-read { --fs: 20px; padding: 18px var(--gutter) calc(60px + var(--safe-b)); font-size: var(--fs); }
+.lr-title { font-family: var(--font-display); font-size: 1.5em; line-height: 1.15; margin: 0; }
+.lr-artist { color: var(--label-2); margin-top: 4px; font-size: .9em; }
+.lr-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
+.lr-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 12px; border-radius: 10px; background: var(--fill); font-weight: 700; font-size: .85em; }
+.lr-chip small { font-weight: 600; font-size: .72em; color: var(--label-2); text-transform: uppercase; letter-spacing: .06em; }
+.lr-block { margin-top: 18px; }
+.lr-h { font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+.lr-pre { margin: 0; font-family: var(--mono); font-size: .92em; line-height: 1.6; white-space: pre; overflow-x: auto; user-select: text; -webkit-user-select: text; padding-bottom: 4px; }
+.libre-read.wrap .lr-pre { white-space: pre-wrap; word-break: break-word; }
+.lr-notes { font-family: var(--font); white-space: pre-wrap; }

@@ -94,6 +94,22 @@ export const projects = {
   remove(id) { projData = projData.filter(p => p.id !== id); save('tonica.projects', projData); bus.emit('projects'); },
 };
 
+/* ---------- Zona libre: letras, acordes y tonos que escribe el usuario (sin sugerencias) ---------- */
+let noteData = load('tonica.libre', []);
+const FIELDS = ['title', 'artist', 'key', 'bpm', 'capo', 'chords', 'lyrics', 'notes'];
+export const freeNotes = {
+  list: () => noteData.slice().sort((a, b) => b.updated - a.updated),
+  get: id => noteData.find(n => n.id === id) || null,
+  create(init = {}) {
+    const n = { id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), created: Date.now(), updated: Date.now() };
+    FIELDS.forEach(f => { n[f] = init[f] || ''; });
+    noteData.push(n); save('tonica.libre', noteData); bus.emit('freeNotes'); return n;
+  },
+  update(id, patch) { const n = this.get(id); if (!n) return; Object.assign(n, patch, { updated: Date.now() }); save('tonica.libre', noteData); bus.emit('freeNotes'); },
+  remove(id) { noteData = noteData.filter(n => n.id !== id); save('tonica.libre', noteData); bus.emit('freeNotes'); },
+  isEmpty: n => !n || FIELDS.every(f => !String(n[f] || '').trim()),
+};
+
 /* ---------- Apartados (colecciones creadas por el usuario) ---------- */
 let colData = load('tonica.collections', []);
 export const collections = {
@@ -179,7 +195,7 @@ export async function exportBackup() {
   const songs = await songsDB.all().catch(() => []);
   return {
     app: 'Tónica', version: 1, exported: new Date().toISOString(),
-    settings: settings.all(), progress: prog, projects: projData, collections: colData,
+    settings: settings.all(), progress: prog, projects: projData, collections: colData, freeNotes: noteData,
     songs: songs.map(s => ({ ...s, stemsReady: false })),
   };
 }
@@ -189,10 +205,11 @@ export async function importBackup(data) {
   if (data.progress) { Object.assign(prog, data.progress); save('tonica.progress', prog); }
   if (Array.isArray(data.projects)) { projData = data.projects; save('tonica.projects', projData); }
   if (Array.isArray(data.collections)) { colData = data.collections; save('tonica.collections', colData); }
+  if (Array.isArray(data.freeNotes)) { const have = new Set(noteData.map(n => n.id)); data.freeNotes.forEach(n => { if (!have.has(n.id)) noteData.push(n); }); save('tonica.libre', noteData); bus.emit('freeNotes'); }
   if (Array.isArray(data.songs)) for (const s of data.songs) { const ex = await songsDB.get(s.id); if (!ex) await songsDB.put({ ...s, audioMissing: s.source && s.source.type === 'file' }); }
   bus.emit('settings', data.settings || {}); bus.emit('projects'); bus.emit('collections'); bus.emit('songs'); bus.emit('progress');
 }
 export async function clearAll() {
-  ['tonica.settings', 'tonica.progress', 'tonica.projects', 'tonica.collections'].forEach(k => localStorage.removeItem(k));
+  ['tonica.settings', 'tonica.progress', 'tonica.projects', 'tonica.collections', 'tonica.libre', 'tonica.pad'].forEach(k => localStorage.removeItem(k));
   await new Promise(res => { const r = indexedDB.deleteDatabase('tonica'); r.onsuccess = r.onerror = r.onblocked = () => res(); });
 }

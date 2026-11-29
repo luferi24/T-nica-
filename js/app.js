@@ -18,6 +18,7 @@ const V = {
   tune: () => import('./views/tune.js'),
   songs: () => import('./views/songs.js'),
   studio: () => import('./views/studio.js'),
+  libre: () => import('./views/libre.js'),
 };
 const ROUTES = [
   { p: 'inicio', load: () => V.home().then(m => m.homePage) },
@@ -31,6 +32,8 @@ const ROUTES = [
   { p: 'aprender/:inst/:tool', parent: p => 'aprender/' + p.inst, load: () => V.learn().then(m => m.toolPage) },
   { p: 'afinar', load: () => V.tune().then(m => m.tunePage) },
   { p: 'canciones', load: () => V.songs().then(m => m.libraryPage) },
+  { p: 'canciones/libre', parent: () => 'canciones', load: () => V.libre().then(m => m.freeListPage) },
+  { p: 'canciones/libre/:id', parent: () => 'canciones/libre', load: () => V.libre().then(m => m.freeEditPage) },
   { p: 'estudio', load: () => V.studio().then(m => m.studioPage) },
   { p: 'estudio/proyecto/:id', parent: () => 'estudio', load: () => V.studio().then(m => m.projectPage) },
 ];
@@ -290,6 +293,7 @@ function buildSidebar() {
     h('button.sb-item', { onclick: () => nav.go('afinar', { modo: 'rta' }) }, ic('rta'), 'RTA'),
     h('button.sb-item', { onclick: () => nav.go('estudio', { seg: 'metronomo' }) }, ic('metronome'), 'Metrónomo'),
     h('button.sb-item', { onclick: () => nav.go('estudio', { seg: 'pad' }) }, ic('pad'), 'Pad'),
+    h('button.sb-item', { onclick: () => nav.go('canciones/libre') }, ic('notebook'), 'Zona libre'),
     h('button.sb-item', { onclick: () => nav.go('estudio', { seg: 'acordes' }) }, ic('chords'), 'Acordes'),
     h('div.sb-h', 'Tónica'),
     h('button.sb-item', { onclick: () => openAssistant() }, ic('sparkles'), 'Asistente'),
@@ -434,7 +438,7 @@ function parseHash() {
   if (qs) qs.split('&').forEach(kv => { const [k, v] = kv.split('='); if (k) params[k] = decodeURIComponent(v || ''); });
   return { path, params };
 }
-const APP_V = '1.3.0'; // también en css/app.css (--app-v) y sw.js
+const APP_V = '1.4.0'; // también en css/app.css (--app-v) y sw.js
 function selfHeal() {
   // si la hoja de estilos no es de esta versión (caché vieja), se vacía la caché y se recarga una sola vez
   if (location.protocol !== 'https:' || !('caches' in window)) return false;
