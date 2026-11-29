@@ -11,58 +11,120 @@ const stepper = (value, { min, max, step = 1, fmt = v => v, onChange }) => {
   return h('div.flex', { style: 'gap:6px' }, h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Menos', onclick: () => set(value - step) }, ic('minus')), val, h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Más', onclick: () => set(value + step) }, ic('plus')));
 };
 
+/* ---------- Controles de equipo: perilla, botón con LED, pantalla ---------- */
+// Perilla: se gira deslizando el dedo hacia arriba/abajo (o a los lados). Con teclado: flechas.
+export function knob({ label, value, min = 0, max = 1, fmt, onInput }) {
+  const C = 32, R = 25, A0 = -135, A1 = 135;
+  const xy = (deg, r) => { const a = (deg - 90) * Math.PI / 180; return [C + r * Math.cos(a), C + r * Math.sin(a)]; };
+  const arc = (a0, a1, r) => { const [x0, y0] = xy(a0, r), [x1, y1] = xy(a1, r); return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
+  let ticks = ''; for (let i = 0; i <= 10; i++) { const a = A0 + i * 27, [x0, y0] = xy(a, 29.5), [x1, y1] = xy(a, i % 5 ? 31 : 32); ticks += `<line x1="${x0.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${y1.toFixed(2)}"/>`; }
+  const dial = h('div.kn-dial', { html: `<svg viewBox="0 0 64 64" aria-hidden="true"><g class="kn-ticks">${ticks}</g><path class="kn-track" d="${arc(A0, A1, R)}"/><path class="kn-arc" d=""/></svg>` }, h('div.kn-cap', h('div.kn-rot')));
+  const out = h('div.kn-out.tnum');
+  const el = h('div.knob', { role: 'slider', tabindex: '0', 'aria-label': label, 'aria-valuemin': min, 'aria-valuemax': max }, dial, out, h('div.kn-label', label));
+  const arcEl = dial.querySelector('.kn-arc'), rot = dial.querySelector('.kn-rot');
+  const show = v => fmt ? fmt(v) : Math.round((v - min) / (max - min) * 100);
+  const paint = () => {
+    const t = (value - min) / (max - min), a = A0 + t * (A1 - A0);
+    arcEl.setAttribute('d', t > .004 ? arc(A0, a, R) : ''); rot.style.transform = `rotate(${a}deg)`;
+    out.textContent = show(value); el.setAttribute('aria-valuenow', value.toFixed(2)); el.setAttribute('aria-valuetext', String(show(value)));
+  };
+  const set = v => { const nv = Math.max(min, Math.min(max, v)); if (nv === value) return; value = nv; paint(); onInput(value); };
+  let drag = null;
+  el.addEventListener('pointerdown', e => { e.preventDefault(); el.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, v: value }; el.classList.add('turning'); });
+  el.addEventListener('pointermove', e => { if (!drag) return; set(drag.v + ((drag.y - e.clientY) + (e.clientX - drag.x) * .6) / 170 * (max - min)); });
+  const end = () => { drag = null; el.classList.remove('turning'); };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('keydown', e => { const st = (max - min) / 20; if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { set(value + st); e.preventDefault(); } if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { set(value - st); e.preventDefault(); } });
+  paint();
+  el.set = v => { value = v; paint(); };
+  return el;
+}
+// Grupo de botones de equipo con LED (uno encendido a la vez)
+function hwGroup(options, value, onChange, cls = '') {
+  const el = h('div.hw-group' + (cls ? '.' + cls : ''));
+  const btns = options.map(o => { const b = h('button.hw-btn', { type: 'button', onclick: () => { el.set(o.value); onChange(o.value); } }, h('i.led'), h('span', o.label)); b._v = o.value; return b; });
+  el.append(...btns);
+  el.set = v => btns.forEach(b => b.classList.toggle('on', b._v === v));
+  el.set(value);
+  return el;
+}
+function hwStep(label, value, { min, max, step = 1, fmt = v => v, onChange }) {
+  const val = h('span.hs-val.tnum', fmt(value));
+  const set = v => { value = Math.max(min, Math.min(max, v)); val.textContent = fmt(value); onChange(value); };
+  return h('div.hw-step', h('span.hs-l', label), h('button.hw-btn.sq', { type: 'button', 'aria-label': label + ' menos', onclick: () => set(value - step) }, ic('minus')), val, h('button.hw-btn.sq', { type: 'button', 'aria-label': label + ' más', onclick: () => set(value + step) }, ic('plus')));
+}
+const keyColor = k => `hsl(${(k * 7 % 12) * 30} 88% 62%)`; // un color por nota, en el orden del círculo de quintas
+
 export function padView(ctx) {
   const cfg = pad.cfg;
   const root = h('div.padview');
-  /* ---------- Colchón ---------- */
+  const kn = k => noteName(k, { flats: [3, 8, 10].includes(k) });
+
+  /* ====== Equipo 1: colchón ====== */
+  const led1 = h('i.dev-led');
+  const stopAmb = h('button.hw-btn.sm', { type: 'button', hidden: true, onclick: () => pad.stopAmbient() }, ic('stop'), h('span', 'Parar'));
+  const lcdKey = h('div.lcd-big'), lcdL1 = h('div.lcd-line'), lcdL2 = h('div.lcd-line');
+  const paintLcd = () => {
+    lcdKey.textContent = pad.key != null ? kn(pad.key) : '—';
+    lcdL1.textContent = PRESETS[cfg.preset].name.toUpperCase() + ' · ' + VOICINGS[cfg.voicing].name.toUpperCase();
+    lcdL2.textContent = 'FUNDIDO ' + cfg.fade + ' s · OCTAVA ' + (cfg.octave > 0 ? '+' : '') + cfg.octave;
+  };
   const keysEl = h('div.pad-keys');
   const keyBtns = [...Array(12).keys()].map(k => {
-    const b = h('button.pad-key', { type: 'button', 'aria-label': 'Colchón en ' + noteName(k) }, h('span.pk-n', noteName(k, { flats: [3, 8, 10].includes(k) })), h('span.pk-s', ''));
+    const b = h('button.pad-key', { type: 'button', style: `--pc:${keyColor(k)}`, 'aria-label': 'Colchón en ' + noteName(k) }, h('span.pk-num', String(k + 1)), h('span.pk-n', kn(k)));
     b.addEventListener('pointerdown', e => { e.preventDefault(); unlock(); pad.playKey(k); });
     keysEl.appendChild(b); return b;
   });
-  const presetCh = chips(Object.entries(PRESETS).map(([k, v]) => ({ value: k, label: v.name })), cfg.preset, v => { pad.set({ preset: v }); paintCustom(); if (v === 'custom' && !pad.hasCustomAmbient) pad.loadAmbient().then(b => { if (!b) toast('Carga o graba un colchón en Do para usar «Mi audio»', { icon: 'pad' }); }); });
-  presetCh.style.padding = '0';
-  const voicingSeg = segmented(Object.entries(VOICINGS).map(([k, v]) => ({ value: k, label: v.name })), cfg.voicing, v => pad.set({ voicing: v }), 'flush');
-  const customRow = h('div.flex.wrap.mt-8', { style: 'gap:8px' },
-    h('button.btn.tinted.sm', { type: 'button', onclick: async () => { const f = await pickFile('audio/*'); if (f) { await pad.setAmbientAudio(f); toast('Colchón cargado', { icon: 'pad' }); } } }, ic('upload'), 'Cargar audio'),
-    h('button.btn.tinted.sm', { type: 'button', onclick: () => recordSheet('Grabar colchón', blob => pad.setAmbientAudio(blob)) }, ic('record'), 'Grabar desde entrada'),
-    h('span.small.muted', { style: 'flex-basis:100%' }, 'Usa un colchón en Do; Tónica lo transporta a las demás tonalidades.'));
-  const paintCustom = () => { customRow.hidden = cfg.preset !== 'custom'; };
+  const set = (patch) => { pad.set(patch); paintLcd(); };
+  const presetG = hwGroup(Object.entries(PRESETS).map(([k, v]) => ({ value: k, label: v.name })), cfg.preset, v => { set({ preset: v }); paintCustom(); if (v === 'custom' && !pad.hasCustomAmbient) pad.loadAmbient().then(b => { if (!b) toast('Carga o graba un colchón en Do para usar «Mi audio»', { icon: 'pad' }); }); }, 'g3');
+  const voicingG = hwGroup(Object.entries(VOICINGS).map(([k, v]) => ({ value: k, label: v.name })), cfg.voicing, v => set({ voicing: v }), 'g4');
+  const customRow = h('div.hw-group.g2.mt-8',
+    h('button.hw-btn', { type: 'button', onclick: async () => { const f = await pickFile('audio/*'); if (f) { await pad.setAmbientAudio(f); toast('Colchón cargado', { icon: 'pad' }); } } }, ic('upload'), h('span', 'Cargar audio')),
+    h('button.hw-btn', { type: 'button', onclick: () => recordSheet('Grabar colchón', blob => pad.setAmbientAudio(blob)) }, ic('record'), h('span', 'Grabar entrada')));
+  const customHint = h('div.dev-hint', 'Usa un colchón en Do: Tónica lo lleva a las demás tonalidades.');
+  const paintCustom = () => { customRow.hidden = customHint.hidden = cfg.preset !== 'custom'; };
   paintCustom();
-  const stopAmb = h('button.btn.plain.sm', { type: 'button', hidden: true, onclick: () => pad.stopAmbient() }, ic('stop'), 'Detener');
-  const sl = (label, key, min = 0, max = 1, step = .01) => h('div', h('div.flex.between.small.muted', h('span', label)), slider({ min, max, step, value: cfg[key], label, onInput: v => pad.set({ [key]: v }) }));
-  root.append(
-    h('div.pad-section', h('div.flex.between', h('div', h('div.semibold', 'Colchón'), h('div.small.muted', 'Ambiente sostenido por tonalidad')), stopAmb),
-      h('div.mt-12', presetCh), h('div.mt-8', voicingSeg), customRow, h('div.mt-12', keysEl),
-      h('div.pad-ctrls.mt-12', sl('Volumen', 'padVol'), sl('Brillo', 'bright'), sl('Movimiento', 'motion'), sl('Reverb', 'reverb'),
-        h('div.flex.between', h('span.small.muted', 'Fundido'), stepper(cfg.fade, { min: 1, max: 12, fmt: v => v + ' s', onChange: v => pad.set({ fade: v }) })),
-        h('div.flex.between', h('span.small.muted', 'Octava'), stepper(cfg.octave, { min: -2, max: 1, fmt: v => (v > 0 ? '+' : '') + v, onChange: v => pad.set({ octave: v }) })))),
-  );
+  root.append(h('section.pad-device', { 'aria-label': 'Colchón' },
+    h('div.dev-head', h('div.dev-brand', ic('logo'), h('span', 'TÓNICA'), h('b', 'PAD')), h('div.flex', { style: 'gap:8px;align-items:center' }, stopAmb, led1)),
+    h('div.lcd', lcdKey, h('div.lcd-col', h('div.lcd-tag', 'COLCHÓN'), lcdL1, lcdL2)),
+    h('div.knobs',
+      knob({ label: 'Volumen', value: cfg.padVol, onInput: v => pad.set({ padVol: v }) }),
+      knob({ label: 'Brillo', value: cfg.bright, onInput: v => pad.set({ bright: v }) }),
+      knob({ label: 'Movimiento', value: cfg.motion, onInput: v => pad.set({ motion: v }) }),
+      knob({ label: 'Reverb', value: cfg.reverb, onInput: v => pad.set({ reverb: v }) })),
+    h('div.dev-well', keysEl),
+    h('div.dev-label', 'Sonido'), presetG, customRow, customHint,
+    h('div.dev-label', 'Acorde'), voicingG,
+    h('div.hw-steps',
+      hwStep('Fundido', cfg.fade, { min: 1, max: 12, fmt: v => v + ' s', onChange: v => set({ fade: v }) }),
+      hwStep('Octava', cfg.octave, { min: -2, max: 1, fmt: v => (v > 0 ? '+' : '') + v, onChange: v => set({ octave: v }) }))));
 
-  /* ---------- Muestras ---------- */
+  /* ====== Equipo 2: muestras ====== */
   let editMode = false;
   const grid = h('div.pad-grid');
-  const bankCh = chips(['A', 'B', 'C', 'D'].map((l, i) => ({ value: i, label: 'Banco ' + l, sm: true })), cfg.bank, v => { pad.set({ bank: v }); paintGrid(); });
-  bankCh.style.padding = '0';
-  const editBtn = h('button.chip.sm', { type: 'button', onclick: () => { editMode = !editMode; editBtn.classList.toggle('on', editMode); grid.classList.toggle('editing', editMode); } }, ic('pencil'), 'Editar');
-  const gridBtn = h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Tamaño de la cuadrícula', onclick: gridSheet }, ic('grid'));
+  const bankG = hwGroup(['A', 'B', 'C', 'D'].map((l, i) => ({ value: i, label: l })), cfg.bank, v => { pad.set({ bank: v }); paintGrid(); }, 'g4.bank');
+  const editBtn = h('button.hw-btn.sm', { type: 'button', onclick: () => { editMode = !editMode; editBtn.classList.toggle('on', editMode); grid.classList.toggle('editing', editMode); hint.textContent = editMode ? 'Toca un pad para editarlo' : 'Toca para disparar · mantén presionado para editar'; } }, h('i.led'), ic('pencil'), h('span', 'Editar'));
+  const gridBtn = h('button.hw-btn.sm', { type: 'button', 'aria-label': 'Tamaño de la cuadrícula', onclick: gridSheet }, ic('grid'), h('span', 'Cuadrícula'));
+  const led2 = h('i.dev-led');
+  const hint = h('div.dev-hint.center', 'Toca para disparar · mantén presionado para editar');
   function paintGrid() {
     const cells = pad.bankCells();
     grid.style.setProperty('--cols', cfg.cols);
     grid.dataset.size = cfg.size;
     grid.classList.toggle('dense', cfg.cols >= 5 || (cfg.cols >= 4 && cfg.size === 's'));
-    grid.replaceChildren(...cells.map(cell => {
+    grid.replaceChildren(...cells.map((cell, i) => {
       const empty = !cell.sound && !cell.custom;
-      const el = h('button.pad-cell' + (empty ? '.empty' : ''), { type: 'button', style: `--pc:${cell.color}`, dataset: { id: cell.id }, 'aria-label': empty ? 'Celda vacía: agregar sonido' : cell.name },
+      const r = Math.floor(i / cfg.cols), c = i % cfg.cols, num = (cfg.rows - 1 - r) * cfg.cols + c + 1; // se numera desde abajo, como en los controladores
+      const el = h('button.pad-cell' + (empty ? '.empty' : ''), { type: 'button', style: `--pc:${cell.color}`, dataset: { id: cell.id }, 'aria-label': empty ? `Pad ${num} vacío: agregar sonido` : `Pad ${num}: ${cell.name}` },
+        h('span.pc-num', 'PAD ' + num),
         empty ? h('span.pc-add', ic('plus')) : null,
         h('span.pc-name', empty ? 'Agregar' : cell.name),
         !empty ? h('span.pc-mode', ic(cell.mode === 'loop' ? 'repeat' : cell.mode === 'hold' ? 'hand' : 'play')) : null,
-        cell.custom ? h('span.pc-tag', 'Mi audio') : null);
+        cell.custom ? h('span.pc-tag', 'MI AUDIO') : null);
       el.addEventListener('pointerdown', e => {
         if (editMode || empty) return;
         e.preventDefault(); unlock();
-        el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 110);
+        el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 160);
         pad.trigger(cell, 'down');
       });
       const up = () => { if (!editMode && cell.mode === 'hold') pad.trigger(cell, 'up'); };
@@ -74,22 +136,37 @@ export function padView(ctx) {
     paintPlaying();
   }
   function paintPlaying() {
-    const set = pad.playing;
-    grid.querySelectorAll('.pad-cell').forEach(el => el.classList.toggle('playing', set.has(el.dataset.id)));
+    const playing = pad.playing;
+    grid.querySelectorAll('.pad-cell').forEach(el => el.classList.toggle('playing', playing.has(el.dataset.id)));
     keyBtns.forEach((b, k) => b.classList.toggle('on', pad.key === k));
     stopAmb.hidden = pad.key == null;
+    led1.classList.toggle('on', pad.key != null);
+    led2.classList.toggle('on', playing.size > 0);
+    led3.classList.toggle('rec', !!pad.recording);
+    paintLcd(); paintOut();
   }
-  root.append(h('div.pad-section', h('div.flex.between', h('div', h('div.semibold', 'Muestras'), h('div.small.muted', 'Toca para disparar · mantén presionado para editar')), h('div.flex', { style: 'gap:6px' }, editBtn, gridBtn)),
-    h('div.mt-12', bankCh), h('div.mt-12', grid)));
+  root.append(h('section.pad-device', { 'aria-label': 'Muestras' },
+    h('div.dev-head', h('div.dev-brand', h('span', 'MUESTRAS')), h('div.flex', { style: 'gap:8px;align-items:center' }, editBtn, gridBtn, led2)),
+    h('div.bank-row', h('span.hs-l', 'Banco'), bankG),
+    h('div.dev-well.mt-12', grid),
+    hint));
 
-  /* ---------- Salida y grabación ---------- */
-  const recBtn = h('button.btn.block.pad-rec', { type: 'button', onclick: toggleRec }, ic('record'), 'Grabar lo que toco');
-  let recTimer = 0;
+  /* ====== Equipo 3: salida y grabación ====== */
+  const led3 = h('i.dev-led');
+  const outL1 = h('div.lcd-line'), outL2 = h('div.lcd-line'), outBig = h('div.lcd-big.sm');
+  let recT0 = 0, recTimer = 0;
+  function paintOut() {
+    outBig.textContent = pad.recording ? '● ' + fmtTime((performance.now() - recT0) / 1000) : cfg.bpm + '';
+    outBig.classList.toggle('rec', !!pad.recording);
+    outL1.textContent = cfg.output === 'split' ? 'DIVIDIDA · I: PAD · D: CLIC' : 'ESTÉREO · PAD EN AMBOS LADOS';
+    outL2.textContent = pad.recording ? 'GRABANDO LO QUE TOCAS' : 'BPM · CLIC ' + (cfg.clickOn ? 'ENCENDIDO' : 'APAGADO');
+  }
+  const recBtn = h('button.rec-btn', { type: 'button', 'aria-label': 'Grabar lo que toco', onclick: toggleRec }, h('i'));
   async function toggleRec() {
     if (pad.recording) {
       clearInterval(recTimer);
       const blob = await pad.stopPerformance();
-      recBtn.replaceChildren(ic('record'), 'Grabar lo que toco'); recBtn.classList.remove('on');
+      recBtn.classList.remove('on'); paintPlaying();
       if (blob && blob.size) {
         const url = URL.createObjectURL(blob);
         const s = sheet({ title: 'Grabación lista', size: 'medium', onClose: () => URL.revokeObjectURL(url) });
@@ -99,21 +176,21 @@ export function padView(ctx) {
     }
     try {
       unlock(); pad.recordPerformance();
-      recBtn.classList.add('on');
-      const t0 = performance.now();
-      const paint = () => recBtn.replaceChildren(ic('stop'), 'Detener · ' + fmtTime((performance.now() - t0) / 1000));
-      paint(); recTimer = setInterval(paint, 500);
+      recBtn.classList.add('on'); recT0 = performance.now();
+      recTimer = setInterval(paintOut, 500); paintPlaying();
     } catch (e) { toast(e.message, { icon: 'warn' }); }
   }
-  const outSeg = segmented([{ value: 'stereo', label: 'Estéreo' }, { value: 'split', label: 'Dividida: pad I · clic D' }], cfg.output, v => pad.set({ output: v }), 'flush');
-  const clickSw = h('label.switch', h('input', { type: 'checkbox', checked: cfg.clickOn, onchange: e => { unlock(); pad.set({ clickOn: e.target.checked }); } }), h('span.sw-track'), h('span.sw-knob'));
-  root.append(h('div.pad-section', h('div.semibold', 'Salida y grabación'), h('div.small.muted', { style: 'margin-bottom:12px' }, 'Conecta el iPhone a la consola o a tus audífonos'),
-    outSeg,
-    h('div.flex.between.mt-12', h('div', h('div', 'Clic'), h('div.small.muted', cfg.output === 'split' ? 'Sale solo por el lado derecho' : 'Para ensayar a tempo')), clickSw),
-    h('div.flex.between.mt-8', h('span.small.muted', 'Tempo (clic y loops)'), stepper(cfg.bpm, { min: 40, max: 220, fmt: v => v + ' BPM', onChange: v => pad.set({ bpm: v }) })),
-    h('div.mt-8', h('div.small.muted', 'Volumen general'), slider({ min: 0, max: 1.2, step: .01, value: cfg.master, onInput: v => pad.set({ master: v }) })),
-    h('div.mt-12', recBtn),
-    h('div.mt-12', tip('<b>Estéreo</b>: cable del iPhone a la consola (adaptador de audífonos o interfaz USB). <b>Dividida</b>: usa un cable Y de 3,5 mm a dos plugs: el izquierdo (pad) a la consola y el derecho (clic) a tus audífonos o in-ears. Para grabar una entrada (consola, instrumento) en una celda, conecta una interfaz de audio USB.', { icon: 'info' }))));
+  const outG = hwGroup([{ value: 'stereo', label: 'Estéreo' }, { value: 'split', label: 'Dividida' }], cfg.output, v => { pad.set({ output: v }); paintOut(); }, 'g2');
+  const clickBtn = h('button.hw-btn' + (cfg.clickOn ? '.on' : ''), { type: 'button', onclick: () => { unlock(); pad.set({ clickOn: !cfg.clickOn }); clickBtn.classList.toggle('on', cfg.clickOn); paintOut(); } }, h('i.led'), h('span', 'Clic'));
+  root.append(h('section.pad-device', { 'aria-label': 'Salida y grabación' },
+    h('div.dev-head', h('div.dev-brand', h('span', 'SALIDA'), h('b', 'REC')), led3),
+    h('div.lcd', outBig, h('div.lcd-col', h('div.lcd-tag', 'CONSOLA'), outL1, outL2)),
+    h('div.hw-group.out-row', outG, clickBtn),
+    h('div.out-ctrls',
+      hwStep('Tempo', cfg.bpm, { min: 40, max: 220, fmt: v => v, onChange: v => { pad.set({ bpm: v }); paintOut(); } }),
+      knob({ label: 'Master', value: cfg.master, min: 0, max: 1.2, onInput: v => pad.set({ master: v }) }),
+      h('div.rec-wrap', recBtn, h('div.kn-label', 'Grabar')))));
+  root.append(h('div.pad-tip', tip('<b>Estéreo</b>: cable del iPhone a la consola (adaptador de audífonos o interfaz USB). <b>Dividida</b>: cable Y de 3,5 mm a dos plugs: el izquierdo (pad) a la consola y el derecho (clic) a tus audífonos o in-ears. Para grabar una entrada (consola, instrumento) en un pad, conecta una interfaz de audio USB.', { icon: 'info' })));
 
   function cellSheet(cell) {
     const s = sheet({ title: cell.sound || cell.custom ? 'Editar celda' : 'Agregar sonido', size: 'large', onClose: paintGrid });

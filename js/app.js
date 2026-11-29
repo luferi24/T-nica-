@@ -411,18 +411,12 @@ document.addEventListener('visibilitychange', () => (document.hidden ? appHidden
 window.addEventListener('pagehide', appHidden);
 window.addEventListener('pageshow', () => { if (!document.hidden) appVisible(); });
 
-/* ---------- Micrófono: modo «Siempre activo» ---------- */
+/* ---------- Micrófono: solo en el Afinador y el RTA ----------
+   Se abre al entrar a esas pantallas y se suelta al salir (ya no existe el modo «siempre activo»). */
 function applyMicMode() {
-  const always = settings.get('micMode') === 'always';
-  mic.setKeep(always);
-  if (always && localStorage.getItem('tonica.mic') === '1' && !mic.active) {
-    const go = () => { mic.open().then(() => mic.close()).catch(() => {}); };
-    // iOS solo permite activar el audio tras un toque
-    window.addEventListener('pointerdown', go, { once: true, passive: true });
-  }
+  if (settings.get('micMode') === 'always') settings.set('micMode', 'auto');
+  mic.setKeep(false);
 }
-bus.on('settings', ch => { if ('micMode' in ch) applyMicMode(); });
-bus.on('app:visible', () => { if (settings.get('micMode') === 'always') applyMicMode(); });
 
 /* ---------- Tiempo de práctica ---------- */
 setInterval(() => {
@@ -440,7 +434,45 @@ function parseHash() {
   if (qs) qs.split('&').forEach(kv => { const [k, v] = kv.split('='); if (k) params[k] = decodeURIComponent(v || ''); });
   return { path, params };
 }
+const APP_V = '1.3.0'; // también en css/app.css (--app-v) y sw.js
+function selfHeal() {
+  // si la hoja de estilos no es de esta versión (caché vieja), se vacía la caché y se recarga una sola vez
+  if (location.protocol !== 'https:' || !('caches' in window)) return false;
+  const cssV = getComputedStyle(document.documentElement).getPropertyValue('--app-v').trim().replace(/["']/g, '');
+  if (cssV === APP_V) { try { sessionStorage.removeItem('tonica.healed'); } catch (e) { /* nada */ } return false; }
+  try { if (sessionStorage.getItem('tonica.healed')) return false; sessionStorage.setItem('tonica.healed', '1'); } catch (e) { return false; }
+  caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).finally(() => location.reload());
+  return true;
+}
+function registerSW() {
+  if (!('serviceWorker' in navigator) || location.protocol !== 'https:') return;
+  const hadController = !!navigator.serviceWorker.controller, t0 = Date.now();
+  let done = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || done) return; done = true;
+    // versión nueva lista: al abrir se recarga sola; si ya estás usando la app, te pregunta
+    if (Date.now() - t0 < 8000) location.reload();
+    else toast('Nueva versión lista · toca para actualizar', { icon: 'refresh', ms: 12000, onClick: () => location.reload() });
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => reg.update && reg.update().catch(() => {})).catch(() => {});
+}
+// En modo app (pantalla de inicio) iOS a veces reporta la ventana más baja que la pantalla (le resta la barra de estado):
+// eso dejaba una franja negra abajo y la barra flotando. Se usa el alto real de la pantalla.
+function fitScreen() {
+  const r = document.documentElement;
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const land = innerWidth > innerHeight;
+  const real = land ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+  const gap = real - innerHeight;
+  if (standalone && gap > 0 && gap <= 64 && Math.abs((land ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)) - innerWidth) < 2) {
+    r.style.setProperty('--app-h', real + 'px'); r.style.setProperty('--gap', gap + 'px');
+  } else { r.style.removeProperty('--app-h'); r.style.removeProperty('--gap'); }
+}
+fitScreen();
+addEventListener('resize', fitScreen); addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 async function boot() {
+  if (selfHeal()) return;
+  registerSW();
   applyAppearance();
   buildDock();
   const start = parseHash();
@@ -448,7 +480,6 @@ async function boot() {
   requestPersistence();
   applyMicMode();
   if (!settings.get('onboarded')) setTimeout(() => import('./views/settings.js').then(m => m.openOnboarding()), 400);
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   window.addEventListener('hashchange', () => { if (location.hash === lastHash) return; const p = parseHash(); if (p) nav.go(p.path, p.params); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { const s = document.querySelector('.sheet'); if (!s) nav.back(); }

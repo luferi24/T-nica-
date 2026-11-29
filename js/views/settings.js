@@ -12,6 +12,9 @@ const THEMES = [
   { id: 'studio', name: 'Estudio', sub: 'Estilo Moises', prev: ['#EEF4F5', '#0BAFC0', '#fff'], dprev: ['#0C1316', '#3CD6E2', '#16212A'] },
   { id: 'minimal', name: 'Minimal', sub: 'Sin distracciones', prev: ['#fff', '#111', '#f4f4f4'], dprev: ['#0a0a0a', '#f2f2f2', '#1c1c1c'] },
   { id: 'stage', name: 'Escenario', sub: 'Alto contraste', prev: ['#fff', '#0033CC', '#f0f0f0'], dprev: ['#000', '#FFD60A', '#1a1a1a'] },
+  { id: 'graphite', name: 'Grafito', sub: 'Plugin neumórfico', prev: ['#E4E7EF', 'linear-gradient(135deg,#7C66F5,#FF7A33)', '#E9ECF3'], dprev: ['#2E313C', 'linear-gradient(135deg,#9D8BFF,#FF8A4C)', '#272A34'] },
+  { id: 'aluminum', name: 'Aluminio', sub: 'Metal y pantallas', prev: ['linear-gradient(180deg,#E9E9EB,#CBCCCF)', '#0FA9BC', '#141517'], dprev: ['#1C1D20', '#2CD4E6', '#303135'] },
+  { id: 'analog', name: 'Analógico', sub: 'Crema y rojo', prev: ['#E8DED1', '#B3261E', '#1D1916'], dprev: ['#13110F', '#E0473C', '#28241F'] },
 ];
 const BACKGROUNDS = [
   { id: 'default', name: 'Del diseño', l: 'var(--bg)', d: 'var(--bg)' },
@@ -75,12 +78,10 @@ export function openSettings(section) {
       ], { header: 'Música' }),
       group([
         h('div', { style: 'padding:12px 14px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Micrófono'),
-          segmented([{ value: 'ask', label: 'Preguntar' }, { value: 'auto', label: 'Al entrar' }, { value: 'always', label: 'Siempre activo' }], settings.get('micMode'), v => { settings.set('micMode', v); render(); }, 'flush'),
-          h('div.small.muted', { style: 'margin-top:8px;line-height:1.4' }, {
-            ask: 'Cada vez que entres al afinador o al RTA tocas «Activar micrófono».',
-            auto: 'El afinador y el RTA escuchan apenas entras, y se reactivan solos al volver a la app.',
-            always: 'El micrófono queda abierto mientras la app está abierta: el afinador responde al instante. Verás el punto naranja de iOS.',
-          }[settings.get('micMode')])),
+          segmented([{ value: 'auto', label: 'Automático' }, { value: 'ask', label: 'Preguntar' }], settings.get('micMode') === 'ask' ? 'ask' : 'auto', v => { settings.set('micMode', v); render(); }, 'flush'),
+          h('div.small.muted', { style: 'margin-top:8px;line-height:1.4' }, settings.get('micMode') === 'ask'
+            ? 'Al entrar al Afinador o al RTA tocas «Activar micrófono». Se apaga apenas sales de ellos.'
+            : 'Se enciende solo al entrar al Afinador o al RTA y se apaga apenas sales de ellos. En el resto de la app el micrófono queda apagado.')),
         row({ icon: 'speaker', badge: true, iconColor: '#FF9500', title: 'Seguir sonando fuera de la app', subtitle: 'Desactivado: todo se pausa al salir', chevron: false, trailing: h('label.switch', h('input', { type: 'checkbox', checked: settings.get('bgAudio'), onchange: e => settings.set('bgAudio', e.target.checked) }), h('span.sw-track'), h('span.sw-knob')) }),
       ], { header: 'Micrófono y sonido', footer: 'Si el iPhone te pide permiso cada vez que abres la app: Ajustes del iPhone › Apps › Safari › Micrófono › Permitir.' }),
       group([
