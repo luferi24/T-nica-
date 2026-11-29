@@ -9,7 +9,7 @@ import { unlock, metronome } from '../audio.js';
 import { fmt, projectFromProgression } from './widgets.js';
 
 const nav = () => window.tonicaNav;
-const EXAMPLES = ['Afinar bajo de 5 cuerdas', 'Escala pentatónica de La menor en guitarra', 'Acorde de Fa sostenido menor séptima', 'Metrónomo a 90 en 6/8', 'Progresión de bachata en Re menor', 'Medir frecuencias de la sala', 'Separar la voz de una canción', 'Traducir la letra', 'Paradiddle en batería', 'Calentamiento de voz', 'Círculo de quintas', 'Modo oscuro', 'Diseño estudio', 'Notación americana', 'Crea un apartado llamado Domingo'];
+const EXAMPLES = ['Pad en Re', 'Afinar bajo de 5 cuerdas', 'Escala pentatónica de La menor en guitarra', 'Acorde de Fa sostenido menor séptima', 'Metrónomo a 90 en 6/8', 'Progresión de bachata en Re menor', 'Medir frecuencias de la sala', 'Separar la voz de una canción', 'Traducir la letra', 'Paradiddle en batería', 'Calentamiento de voz', 'Círculo de quintas', 'Modo oscuro', 'Diseño estudio', 'Notación americana', 'Crea un apartado llamado Domingo'];
 
 /* ---------- Reconocimiento de notas y acordes en español ---------- */
 const NOTE_RE = /(?:^|\s)(do|re|mi|fa|sol|la|si|[a-g])(\s*(?:#|♯|sostenido|bemol|♭|b(?=\s|$|m|7)))?((?:\s*(?:menor\s+septima|septima\s+mayor|mayor\s+septima|mayor|menor|semidisminuido|disminuido|aumentado|septima|novena|sexta|sus2|sus4|suspendido|add9|maj7|maj9|m7b5|m7|m9|m6|dim7|dim|aug|7|9|6|13|m))*)(?=\s|$|[,.;?!])/g;
@@ -117,6 +117,14 @@ export function interpret(raw) {
     const I = TUNER_INSTRUMENTS.find(i => i.id === id);
     const T = tuning && I.tunings.find(x => x.id === tuning);
     return go('Afinador · ' + I.name, T ? T.name : 'Afinación estándar', 'tune', 'afinar', { modo: 'afinador', inst: id, tuning: T ? tuning : undefined });
+  }
+  // Pad
+  if (has(t, /\bpads?\b|colchon|ambiente|sonido de fondo|muestras|sampler|launchpad|mpc/) && !has(t, /bateria|drums/)) {
+    const n = notes[0];
+    return act('Pad' + (n ? ' en ' + noteName(n.pc) : ''), n ? 'Empieza a sonar el colchón' : 'Colchón por tonalidad y cuadrícula de muestras', 'pad', async () => {
+      await nav().go('estudio', { seg: 'pad' });
+      if (n) { const { pad } = await import('../pad.js'); pad.playKey(n.pc); }
+    });
   }
   // RTA
   if (has(t, /\brta\b|frecuencia|analizador|espectro|ecualiz|\beq\b|acople|ruido rosa|medir (el )?sonido|medir la sala|graves y agudos|agudos|medios graves/)) return go('RTA · analizador de frecuencias', 'Graves, medios y agudos en tiempo real', 'rta', 'afinar', { modo: 'rta' });
@@ -252,6 +260,7 @@ async function buildIndex() {
   add('Afinador', 'Guitarra, bajo, ukelele', 'tune', 'afinar', { modo: 'afinador' }, 'afinar tuner');
   add('RTA', 'Analizador de frecuencias', 'rta', 'afinar', { modo: 'rta' }, 'frecuencias ecualizador espectro');
   add('Metrónomo', 'Tempo y compás', 'metronome', 'estudio', { seg: 'metronomo' }, 'bpm click');
+  add('Pad', 'Colchón por tonalidad y muestras', 'pad', 'estudio', { seg: 'pad' }, 'ambiente colchon sampler muestras');
   add('Buscador de acordes', 'Por nombre o por notas', 'chords', 'estudio', { seg: 'acordes' });
   add('Canciones', 'Biblioteca y transcripción', 'songs', 'canciones');
   add('Ajustes', 'Apariencia, música, servidor', 'gear', 'ajustes');

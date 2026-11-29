@@ -21,7 +21,7 @@ const COMP_INSTS = ['piano', 'epiano', 'guitar', 'nylon', 'electric', 'pad', 'sy
 export function studioPage(params, nav) {
   let seg = params.seg || 'proyectos';
   const sc = scaffold({ title: 'Estudio', avatar: true });
-  const segEl = segmented([{ value: 'proyectos', label: 'Proyectos' }, { value: 'acordes', label: 'Acordes' }, { value: 'metronomo', label: 'Metrónomo' }], seg, v => { seg = v; render(); });
+  const segEl = segmented([{ value: 'proyectos', label: 'Proyectos' }, { value: 'pad', label: 'Pad' }, { value: 'acordes', label: 'Acordes' }, { value: 'metronomo', label: 'Metrónomo' }], seg, v => { seg = v; render(); });
   const host = h('div.mt-16');
   sc.body.append(segEl, host);
   let ctx = createCtx(), offs = [];
@@ -29,6 +29,7 @@ export function studioPage(params, nav) {
     ctx.cleanup(); ctx = createCtx(); offs.forEach(o => o()); offs = [];
     if (seg === 'proyectos') host.replaceChildren(projectsView(nav));
     else if (seg === 'acordes') host.replaceChildren(chordFinder(ctx, p));
+    else if (seg === 'pad') { host.replaceChildren(h('div.small.muted.center', { style: 'padding:30px' }, 'Cargando el pad…')); import('./pad.js').then(m => { if (seg === 'pad') host.replaceChildren(m.padView(ctx)); }); }
     else host.replaceChildren(metronomeView(ctx, p));
     if (seg === 'proyectos') offs.push(bus.on('projects', () => { if (seg === 'proyectos') host.replaceChildren(projectsView(nav)); }));
   }
