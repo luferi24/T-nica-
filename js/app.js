@@ -2,6 +2,7 @@
 import { h, ic, toast, closeAllSheets, $ } from './ui.js';
 import { settings, bus, progress, requestPersistence } from './store.js';
 import { unlock, metronome, engine, mic } from './audio.js';
+import { artFor, grain } from './backgrounds.js';
 
 export const TABS = [
   { id: 'inicio', label: 'Inicio', icon: 'home' },
@@ -258,8 +259,13 @@ function buildDock() {
   fabBtn = h('button.fab.glass', { type: 'button', onclick: () => openAssistant() });
   miniTop = miniPlayer('top'); miniInline = miniPlayer('inline');
   dockEl.replaceChildren(miniTop, h('div.dock-row.main', h('nav.tabs.glass', tabBtns), miniInline, fabBtn));
+  if (!document.getElementById('bottom-edge')) dockEl.parentNode.insertBefore(h('div#bottom-edge', { 'aria-hidden': 'true' }), dockEl);
+  // altura real de la barra → espacio inferior del contenido y del difuminado
+  const setH = () => { if (!dockEl.classList.contains('collapsed')) document.documentElement.style.setProperty('--dock-h', dockEl.offsetHeight + 'px'); };
+  new ResizeObserver(setH).observe(dockEl); setH();
   paintFab();
   buildSidebar();
+  miniTop._paint(); miniInline._paint();
 }
 function paintFab() {
   const on = settings.get('assistant');
@@ -283,6 +289,7 @@ function buildSidebar() {
     h('button.sb-item', { onclick: () => nav.go('afinar', { modo: 'afinador' }) }, ic('tune'), 'Afinador'),
     h('button.sb-item', { onclick: () => nav.go('afinar', { modo: 'rta' }) }, ic('rta'), 'RTA'),
     h('button.sb-item', { onclick: () => nav.go('estudio', { seg: 'metronomo' }) }, ic('metronome'), 'Metrónomo'),
+    h('button.sb-item', { onclick: () => nav.go('estudio', { seg: 'pad' }) }, ic('pad'), 'Pad'),
     h('button.sb-item', { onclick: () => nav.go('estudio', { seg: 'acordes' }) }, ic('chords'), 'Acordes'),
     h('div.sb-h', 'Tónica'),
     h('button.sb-item', { onclick: () => openAssistant() }, ic('sparkles'), 'Asistente'),
@@ -300,6 +307,7 @@ function miniPlayer(kind) {
     if (e.target.closest('.mini-btn')) return;
     const ps = playerState();
     if (ps && ps.song) import('./views/songs.js').then(m => m.openPlayer());
+    else if (_padState && _padState.active) nav.go('estudio', { seg: 'pad' });
     else if (metronome.state.running) nav.go('estudio', { seg: 'metronomo' });
     else nav.go('canciones');
   });
@@ -307,28 +315,36 @@ function miniPlayer(kind) {
     unlock();
     const ps = playerState();
     if (ps && ps.song) import('./player.js').then(m => m.player.toggle());
+    else if (_padState && _padState.active) import('./pad.js').then(m => m.pad.stopAll());
     else if (metronome.state.running) metronome.stop();
     else nav.go('canciones');
   };
   fwd.onclick = () => { const ps = playerState(); if (ps && ps.song) import('./player.js').then(m => m.player.seekBy(10)); };
   el._paint = () => {
     const ps = playerState();
+    let show = true;
     if (ps && ps.song) {
       t.textContent = ps.song.title || 'Canción'; s.textContent = ps.song.artist || '';
       art.replaceChildren(ps.coverEl ? ps.coverEl() : ic('note'));
       play.replaceChildren(ic(ps.playing ? 'pause' : 'play'));
       fwd.hidden = false;
+    } else if (_padState && _padState.active) {
+      t.textContent = 'Pad' + (_padState.keyName ? ' · ' + _padState.keyName : ''); s.textContent = _padState.label || '';
+      art.replaceChildren(ic('pad')); play.replaceChildren(ic('stop')); fwd.hidden = true;
     } else if (metronome.state.running) {
       t.textContent = 'Metrónomo'; s.textContent = metronome.state.bpm + ' BPM · ' + metronome.state.ts;
       art.replaceChildren(ic('metronome')); play.replaceChildren(ic('stop')); fwd.hidden = true;
-    } else {
-      t.textContent = 'Sin reproducción'; s.textContent = ''; art.replaceChildren(ic('note')); play.replaceChildren(ic('play')); fwd.hidden = false;
-    }
+    } else show = false;
+    const wasHidden = el.hidden;
+    el.hidden = !show;
+    if (show && wasHidden) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
+    if (dockEl) dockEl.classList.toggle('idle', !show);
   };
   return el;
 }
-let _playerState = null;
+let _playerState = null, _padState = null;
 const playerState = () => _playerState;
+bus.on('pad', st => { _padState = st; miniTop && miniTop._paint(); miniInline && miniInline._paint(); });
 bus.on('player', st => { _playerState = st; miniTop && miniTop._paint(); miniInline && miniInline._paint(); });
 bus.on('metronome', () => { miniTop && miniTop._paint(); miniInline && miniInline._paint(); });
 
@@ -348,6 +364,15 @@ export function applyAppearance() {
     const n = parseInt(acc.slice(1), 16), lum = (.299 * (n >> 16) + .587 * ((n >> 8) & 255) + .114 * (n & 255)) / 255;
     r.style.setProperty('--on-accent', lum > .62 ? '#000' : '#fff');
   } else { r.style.removeProperty('--accent'); r.style.removeProperty('--accent-2'); r.style.removeProperty('--on-accent'); }
+  // fondos ilustrados (SVG generado) — los de degradado viven en el CSS
+  const art = artFor(r.dataset.bg, mode === 'dark', acc || getComputedStyle(r).getPropertyValue('--accent').trim());
+  if (art) {
+    r.style.setProperty('--bg-image', `url("${grain(mode === 'dark')}"), url("${art.url}")`);
+    r.style.setProperty('--bg-base', art.base);
+    r.style.setProperty('--bg-size', '160px 160px, cover');
+    r.style.setProperty('--bg-pos', '0 0, center top');
+    r.dataset.art = '';
+  } else { ['--bg-image', '--bg-base', '--bg-size', '--bg-pos'].forEach(k => r.style.removeProperty(k)); delete r.dataset.art; }
   requestAnimationFrame(() => {
     const bg = getComputedStyle(document.body).backgroundColor;
     let meta = document.querySelector('meta[name=theme-color]');

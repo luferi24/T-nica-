@@ -363,8 +363,9 @@ export function metroInline({ bpm = 60, label = '', sub = 1, ts = '4/4' } = {}, 
   const n = +ts.split('/')[0];
   for (let i = 0; i < n; i++) dots.appendChild(h('i' + (i === 0 ? '.acc' : ''), { style: 'width:12px;height:12px' }));
   const paint = () => { btn.replaceChildren(ic(metronome.state.running && my ? 'stop' : 'play')); };
-  const off = metronome.on(st => { if (!my) return; [...dots.children].forEach((d, i) => d.classList.toggle('on', st.running && i === st.beat)); if (!st.running) { my = false; paint(); } });
-  ctx && ctx.add(() => { off(); if (my) metronome.stop(); });
+  const off = metronome.on(st => { if (!wrap.isConnected && wrap._mounted) { off(); return; } if (!my) return; [...dots.children].forEach((d, i) => d.classList.toggle('on', st.running && i === st.beat)); if (!st.running) { my = false; paint(); } });
+  requestAnimationFrame(() => { wrap._mounted = true; });
+  ctx && ctx.add(() => { if (my) metronome.stop(); });
   wrap.append(h('div.flex', btn, h('div.grow', h('div.flex', minus, lbl, h('span.small.muted', 'BPM'), plus), label ? h('div.small.muted.mt-4', label) : null)), dots);
   return wrap;
 }

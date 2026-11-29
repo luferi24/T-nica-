@@ -5,6 +5,7 @@ import { serverInfo, LANGS } from '../services.js';
 import { noteName } from '../theory.js';
 import { INSTRUMENTS, INSTRUMENT_ORDER } from '../content/lessons.js';
 import { cover } from '../covers.js';
+import { ART, artFor } from '../backgrounds.js';
 
 const THEMES = [
   { id: 'apple', name: 'Apple Music', sub: 'Principal', prev: ['#ffffff', '#FA2D48', '#f2f2f7'], dprev: ['#000', '#FA2D48', '#1c1c1e'] },
@@ -24,6 +25,8 @@ const BACKGROUNDS = [
   { id: 'mesh', name: 'Malla de color', l: 'radial-gradient(90% 50% at 0% 0%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 70%), radial-gradient(90% 60% at 40% 110%, rgba(0,199,190,.3), transparent 70%), #fbfbfd', d: 'radial-gradient(90% 50% at 0% 0%, color-mix(in srgb, var(--accent) 60%, transparent), transparent 70%), radial-gradient(90% 60% at 40% 110%, rgba(0,179,170,.4), transparent 70%), #050507' },
   { id: 'concert', name: 'Escenario nocturno', l: 'conic-gradient(from 200deg at 20% -10%, transparent 0 18deg, rgba(255,200,80,.4) 26deg, transparent 36deg), conic-gradient(from 150deg at 80% -10%, transparent 0 18deg, rgba(120,140,255,.4) 26deg, transparent 36deg), #efeefa', d: 'conic-gradient(from 200deg at 20% -10%, transparent 0 18deg, rgba(255,190,70,.5) 26deg, transparent 36deg), conic-gradient(from 150deg at 80% -10%, transparent 0 18deg, rgba(110,130,255,.55) 26deg, transparent 36deg), #0d0a1a' },
 ];
+// los fondos ilustrados van primero tras «Del diseño»: son los más trabajados
+BACKGROUNDS.splice(1, 0, ...Object.entries(ART).map(([id, a]) => ({ id, name: a.name, art: true })));
 const ACCENTS = ['#FA2D48', '#FF2D55', '#FF9500', '#FFCC00', '#34C759', '#00C7BE', '#32ADE6', '#007AFF', '#5856D6', '#AF52DE', '#A2845E'];
 
 export function openSettings(section) {
@@ -57,7 +60,7 @@ export function openSettings(section) {
       h('div.group-wrap', { style: 'margin-top:4px' }, h('div.group-h', 'Diseño'), themeCards),
       h('div.group-wrap', { style: 'padding:0' }, h('div.group-h', { style: 'padding:0 32px 7px' }, 'Fondo'),
         h('div.bg-picks', BACKGROUNDS.map(b => h('button.bg-pick' + ((settings.get('background') || 'default') === b.id ? '.on' : ''), { type: 'button', 'aria-label': 'Fondo ' + b.name, onclick: () => { settings.set('background', b.id); setTimeout(render, 30); } },
-          h('div.bp-prev', { style: `background:${isDark ? b.d : b.l}` }, h('i', { style: 'top:14px;width:50%' }), h('i', { style: 'top:36px;height:30px' }), h('i', { style: 'bottom:8px;height:12px;border-radius:6px' })), b.name)))),
+          h('div.bp-prev', { style: b.art ? (a => `background:url("${a.url}") center top / cover, ${a.base}`)(artFor(b.id, isDark, settings.get('accent') || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())) : `background:${isDark ? b.d : b.l}` }, h('i', { style: 'top:14px;width:50%' }), h('i', { style: 'top:36px;height:30px' }), h('i', { style: 'bottom:8px;height:12px;border-radius:6px' })), b.name)))),
       group([
         h('div', { style: 'padding:12px 14px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Tono'), segmented([{ value: 'auto', label: 'Automático' }, { value: 'light', label: 'Claro' }, { value: 'dark', label: 'Oscuro' }], settings.get('mode'), v => { settings.set('mode', v); setTimeout(render, 30); }, 'flush')),
         h('div', { style: 'padding:4px 0 0' }, h('div.small.muted', { style: 'padding:8px 16px 4px' }, 'Color de acento'), swatches),

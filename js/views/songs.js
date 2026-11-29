@@ -719,8 +719,17 @@ function buildPlayer(song) {
     const rw = h('div.roll-wrap', canvas);
     const info = h('div.small.muted.center.mt-8', `${notes.length} notas · rango ${notes.length ? midiName(Math.min(...notes.map(n => n.midi))) + ' – ' + midiName(Math.max(...notes.map(n => n.midi))) : '—'}`);
     wrap.append(rw, info, h('div.btn-row.mt-12', h('button.btn.tinted.sm', { type: 'button', onclick: () => detectMelody(s) }, ic('refresh'), 'Volver a detectar'), h('button.btn.tinted.sm', { type: 'button', onclick: () => { unlock(); const t0 = player.time; const up = notes.filter(n => n.t >= t0).slice(0, 24); const base = engine.time + .05; up.forEach(n => playNote('piano', n.midi + tr(), { when: base + (n.t - t0) / player.state.rate, dur: Math.min(1.2, n.dur), vel: .6 })); } }, ic('speaker'), 'Oír notas')));
-    const lo = Math.min(...notes.map(n => n.midi)) - 2, hi = Math.max(...notes.map(n => n.midi)) + 2;
+    // rango vertical: sin dejar que una nota suelta aplaste todo; si la melodía es muy amplia, la vista sigue a las notas
+    const sorted = notes.map(n => n.midi).sort((a, b) => a - b);
+    const pct = q => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : 60;
+    const gLo = pct(.04) - 2, gHi = pct(.96) + 2, ROWS = 20;
+    let lo = gLo, hi = Math.max(gHi, gLo + 11), center = (lo + hi) / 2;
     rollDraw = t => {
+      if (hi - lo + 1 > ROWS + 4 || gHi - gLo + 1 > ROWS + 4) {
+        const vis = notes.filter(n => n.t + n.dur >= t - 1 && n.t <= t + 4).map(n => n.midi).sort((a, b) => a - b);
+        if (vis.length) center += ((vis[vis.length >> 1]) - center) * .08;
+        lo = Math.round(center - ROWS / 2); hi = lo + ROWS;
+      }
       const dpr = Math.min(2, devicePixelRatio || 1), W = rw.clientWidth, H = 280; if (!W) return;
       if (canvas.width !== W * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
       const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
@@ -729,9 +738,10 @@ function buildPlayer(song) {
       g.fillStyle = cs.getPropertyValue('--accent').trim();
       for (const n of notes) {
         if (n.t + n.dur < x0 || n.t > x0 + span) continue;
-        const x = (n.t - x0) * px, w = Math.max(3, n.dur * px - 1), y = H - (n.midi - lo + 1) * rowH;
+        const out = n.midi < lo || n.midi > hi, mm = Math.max(lo, Math.min(hi, n.midi));
+        const x = (n.t - x0) * px, w = Math.max(3, n.dur * px - 1), y = H - (mm - lo + 1) * rowH;
         const now = t >= n.t && t <= n.t + n.dur;
-        g.globalAlpha = now ? 1 : .7; g.fillRect(x, y + 1, w, Math.max(3, rowH - 2));
+        g.globalAlpha = out ? .3 : now ? 1 : .7; g.fillRect(x, y + 1, w, Math.max(3, rowH - 2));
         if (w > 22) { g.globalAlpha = 1; g.fillStyle = cs.getPropertyValue('--on-accent').trim(); g.font = 'bold 9px system-ui'; g.fillText(midiName(n.midi + tr()), x + 3, y + rowH - 3); g.fillStyle = cs.getPropertyValue('--accent').trim(); }
       }
       g.globalAlpha = 1; g.strokeStyle = cs.getPropertyValue('--label').trim(); g.lineWidth = 2;
@@ -746,7 +756,7 @@ function buildPlayer(song) {
     const stop = toast('Transcribiendo la melodía…', { icon: 'pianoroll', ms: 120000 });
     try {
       const { samples } = await decodeForAnalysis(b);
-      const r = await runWorker({ type: 'melody', samples, sr: 22050 }, [samples.buffer]);
+      const r = await runWorker({ type: 'melody', samples, sr: 22050, mix: !hasVocals }, [samples.buffer]);
       const f = await songsDB.get(s.id); f.melody = r.notes; await songsDB.put(f); refreshSong(f); stop(); renderBody();
     } catch (e) { stop(); toast('Error: ' + e.message, { icon: 'warn' }); }
   }

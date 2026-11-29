@@ -30,8 +30,8 @@ const P = {
   mic: '<rect class="f" x="8.5" y="2.5" width="7" height="12" rx="3.5"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" stroke-width="2"/>',
   micOff: '<rect x="8.5" y="2.5" width="7" height="12" rx="3.5" stroke-width="2"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M3 3l18 18" stroke-width="2"/>',
   metronome: '<path d="M9.2 3h5.6l4 17.2c.1.4-.2.8-.6.8H5.8c-.4 0-.7-.4-.6-.8z" stroke-width="2"/><path d="M6.7 15.5h10.6" stroke-width="1.8"/><path d="m12 15.5 6-9.5" stroke-width="2.2"/><circle class="f" cx="16.3" cy="8.7" r="1.6"/>',
-  note: '<path class="f" d="M19 3.2v11.6a3.3 3.3 0 1 1-2-3V7.2l-8 1.9v7.7a3.3 3.3 0 1 1-2-3V5.6c0-.5.3-.9.8-1l9.7-2.3c.8-.2 1.5.4 1.5 1z"/>',
-  notes: '<path class="f" d="M9 17.5V6.4c0-.5.3-.9.8-1l9-2.2c.7-.2 1.2.3 1.2 1v11.6"/><path d="M9 17.5V6.4l11-2.6v11.6M9 9.6l11-2.6" stroke-width="2"/><circle class="f" cx="6.5" cy="17.5" r="2.8"/><circle class="f" cx="17.5" cy="15.6" r="2.8"/>',
+  note: '<ellipse class="f" cx="8.4" cy="17.6" rx="4.3" ry="3.2" transform="rotate(-24 8.4 17.6)"/><path d="M12.15 16.4V3.2" stroke-width="2.1"/><path d="M12.15 3.2c.3 2.3 1.8 3.5 3.6 4.7 1.9 1.3 2.8 3 2.1 5.6" stroke-width="2.1"/>',
+  notes: '<ellipse class="f" cx="6.3" cy="18.3" rx="3.7" ry="2.75" transform="rotate(-24 6.3 18.3)"/><ellipse class="f" cx="17.3" cy="16.1" rx="3.7" ry="2.75" transform="rotate(-24 17.3 16.1)"/><path d="M9.45 17.2V5.9M20.45 15V3.7" stroke-width="2"/><path class="f" d="M8.45 4.6 21.45 2v3.6L8.45 8.2z"/>',
   guitar: '<path d="m13.6 10.4 6.7-6.7" stroke-width="2.2"/><path d="m18.6 2.2 3.2 3.2" stroke-width="2.4"/><path class="f" d="M10.7 9.2c-1.2-.4-2.6-.3-3.6.7-.7.7-.9 1.5-1 2.3-.1.7-.6 1.3-1.3 1.5-.9.2-1.7.6-2.3 1.3-1.7 1.7-1.4 4.6.6 6.6s4.9 2.3 6.6.6c.7-.7 1.1-1.4 1.3-2.3.2-.7.8-1.2 1.5-1.3.8-.1 1.6-.4 2.3-1 1-1 1.1-2.4.7-3.6l-1.6.6c.2.6.1 1.3-.4 1.8l-.1.1-3.5-3.5.1-.1c.5-.5 1.2-.6 1.8-.4z"/><circle cx="8.2" cy="15.8" r="1.2" stroke="var(--bg,#fff)" stroke-width="1.2"/>',
   bass: '<path d="m12.6 11.4 8.6-8.6" stroke-width="2"/><path d="m19.2 1.6 3.2 3.2M17.5 3.4l1.4 1.4M19.8 5.7l1.4 1.4" stroke-width="1.8"/><path class="f" d="M10 10.4c-1-.5-2.4-.7-3.5.4-.5.5-.8 1.2-.8 1.9 0 .9-.6 1.6-1.4 1.9-.7.2-1.3.6-1.9 1.2-1.6 1.6-1.2 4.4.8 6.4s4.8 2.4 6.4.8c.6-.6 1-1.2 1.2-1.9.3-.8 1-1.4 1.9-1.4.7 0 1.4-.3 1.9-.8 1.1-1.1.9-2.5.4-3.5l-1.6 1-3.4-3.4z"/>',
   keys: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.2" stroke-width="1.9"/><path d="M7.25 4.5v15M12 4.5v15M16.75 4.5v15" stroke-width="1.6"/><rect class="f" x="5.6" y="4.5" width="3.2" height="8.5" rx=".8"/><rect class="f" x="10.4" y="4.5" width="3.2" height="8.5" rx=".8"/><rect class="f" x="15.2" y="4.5" width="3.2" height="8.5" rx=".8"/>',
@@ -100,6 +100,10 @@ const P = {
   tag: '<path d="M3.5 12.2V4.5c0-.6.4-1 1-1h7.7c.3 0 .5.1.7.3l7.6 7.6c.4.4.4 1 0 1.4l-7.7 7.7c-.4.4-1 .4-1.4 0l-7.6-7.6c-.2-.2-.3-.4-.3-.7z" stroke-width="1.9"/><circle class="f" cx="8" cy="8" r="1.6"/>',
   clock: '<circle cx="12" cy="12" r="9" stroke-width="1.9"/><path d="M12 7v5l3.5 2" stroke-width="2"/>',
   installIos: '<rect x="6" y="2.5" width="12" height="19" rx="3" stroke-width="1.9"/><path d="M12 7v6.5M9.3 10.8 12 13.5l2.7-2.7" stroke-width="1.9"/>',
+  pad: '<rect class="f" x="3" y="3" width="5" height="5" rx="1.4"/><rect class="f" x="9.5" y="3" width="5" height="5" rx="1.4"/><rect class="f" x="16" y="3" width="5" height="5" rx="1.4"/><rect class="f" x="3" y="9.5" width="5" height="5" rx="1.4"/><rect class="f" x="9.5" y="9.5" width="5" height="5" rx="1.4" opacity=".55"/><rect class="f" x="16" y="9.5" width="5" height="5" rx="1.4"/><rect class="f" x="3" y="16" width="5" height="5" rx="1.4"/><rect class="f" x="9.5" y="16" width="5" height="5" rx="1.4"/><rect class="f" x="16" y="16" width="5" height="5" rx="1.4" opacity=".55"/>',
+  record: '<circle cx="12" cy="12" r="9" stroke-width="1.9"/><circle class="f" cx="12" cy="12" r="5"/>',
+  waveform2: '<path d="M2 12h2M6 8v8M10 4v16M14 7v10M18 10v4M22 12h0" stroke-width="2.2"/>',
+  input: '<path d="M12 3v10M8 9l4 4 4-4" stroke-width="2"/><rect x="4" y="15" width="16" height="6" rx="2" stroke-width="1.9"/><circle class="f" cx="8" cy="18" r="1.1"/>',
   logo: '<path class="f" d="M12 2.5c.4 0 .7.3.7.7v10.4a3.9 3.9 0 1 1-1.4-3V3.2c0-.4.3-.7.7-.7z"/><path d="M12.7 3.3c2.8.6 5.6 2.3 5.6 5.4" stroke-width="1.8"/>',
 };
 

@@ -14,9 +14,12 @@ const TOOLS = [
   { word: 'Afinador', sub: 'Guitarra · Bajo · Uke', icon: 'tune', g: 'linear-gradient(135deg,#34C759,#0F9D58)', route: 'afinar', params: { modo: 'afinador' } },
   { word: 'Metró­nomo', sub: 'Tempo y compás', icon: 'metronome', g: 'linear-gradient(135deg,#FF9500,#FF3B30)', route: 'estudio', params: { seg: 'metronomo' } },
   { word: 'RTA', sub: 'Frecuencias', icon: 'rta', g: 'linear-gradient(135deg,#AF52DE,#32ADE6)', route: 'afinar', params: { modo: 'rta' } },
+  { word: 'Pad', sub: 'Colchón y muestras', icon: 'pad', g: 'linear-gradient(135deg,#FF2D55,#5856D6)', route: 'estudio', params: { seg: 'pad' } },
   { word: 'Separar', sub: 'Voz e instrumentos', icon: 'layers', g: 'linear-gradient(135deg,#3CD6E2,#0B7285)', route: 'canciones', params: { accion: 'subir' } },
   { word: 'Acordes', sub: 'Crear y buscar', icon: 'chords', g: 'linear-gradient(135deg,#FA2D48,#AF52DE)', route: 'estudio', params: { seg: 'acordes' } },
   { word: 'Letras', sub: 'Transcribir y traducir', icon: 'lyrics', g: 'linear-gradient(135deg,#5856D6,#007AFF)', route: 'canciones', params: { accion: 'enlace' } },
+  { word: 'Grooves', sub: 'Ritmos de batería', icon: 'drums', g: 'linear-gradient(135deg,#FF9500,#FFCC00)', route: 'aprender/drums/grooves', params: {} },
+  { word: 'Voz', sub: 'Rango y afinación', icon: 'voice', g: 'linear-gradient(135deg,#EC4899,#A855F7)', route: 'aprender/voice/rango', params: {} },
 ];
 
 export function homePage(params, nav) {
