@@ -36,23 +36,57 @@ export function paletteFor(seed) {
   return PALETTES[keys[hash(seed) % keys.length]];
 }
 
+// Mezcla dos colores hex (t = 0..1)
+function mix(c1, c2, t) {
+  const a = parseInt(c1.slice(1), 16), b = parseInt(c2.slice(1), 16);
+  const ch = sh => Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t);
+  return '#' + ((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0');
+}
+const f1 = n => Math.round(n * 10) / 10;
+// Arte geométrico estilo Apple Music: rayos, anillos, chevrones o arcos (según la semilla)
+function art(kind, pal, R) {
+  const [a, b, c] = pal;
+  const styles = ['rays', 'rings', 'chevrons', 'arcs'];
+  const st = styles[Math.floor(R() * styles.length)];
+  let g = '';
+  if (st === 'rays') {
+    const fy = 30 + R() * 40, n = 9, flip = R() < .5;
+    for (let i = 0; i < n; i++) {
+      const y0 = -70 + i * (240 / n), y1 = -70 + (i + 1) * (240 / n);
+      const col = mix(mix(a, b, i / (n - 1)), c, (i % 2) * .35);
+      g += `<polygon points="${flip ? 0 : 100},${f1(fy)} ${flip ? 115 : -15},${f1(y0)} ${flip ? 115 : -15},${f1(y1)}" fill="${col}" fill-opacity="${f1(.55 + (i % 3) * .15)}"/>`;
+    }
+  } else if (st === 'rings') {
+    const cx = 62 + R() * 22, cy = 28 + R() * 22;
+    g += `<rect width="100" height="100" fill="${mix(a, b, .35)}"/>`;
+    for (let r = 9; r < 130; r += 10.5) g += `<circle cx="${f1(cx)}" cy="${f1(cy)}" r="${f1(r)}" fill="none" stroke="#fff" stroke-opacity="${f1(.6 - r / 300)}" stroke-width="1.5"/>`;
+  } else if (st === 'chevrons') {
+    const n = 4, w = 34, t = 20;
+    for (let i = n - 1; i >= 0; i--) {
+      const x = -10 + i * 24, col = mix(mix(a, c, i / n), '#ffffff', i === n - 1 ? .12 : 0);
+      g += `<polygon points="${x},-5 ${x + w},50 ${x},105 ${x - t},105 ${x + w - t},50 ${x - t},-5" fill="${col}" fill-opacity="${f1(.5 + i * .14)}"/>`;
+    }
+  } else {
+    const corner = R() < .5;
+    for (let i = 7; i >= 1; i--) g += `<circle cx="${corner ? 0 : 100}" cy="100" r="${i * 19}" fill="${mix(i % 2 ? a : b, c, i / 9)}" fill-opacity="${f1(.35 + (i % 2) * .4)}"/>`;
+  }
+  return `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${g}</svg>`;
+}
+
 /**
- * cover({ kind: 'guitar', seed, title, kicker, glyph, variant: 'type' | 'glyph' | 'plain', light })
+ * cover({ kind: 'guitar', seed, title, kicker, glyph, variant: 'type' | 'glyph' | 'plain' })
  */
 export function cover({ kind, seed = '', title = '', kicker = '', glyph, variant = 'glyph', palette, badge = true, cls = '' } = {}) {
   const pal = palette || PALETTES[kind] || paletteFor(seed || title);
   const R = rng(hash((seed || '') + title + (kind || '')));
   const [a, b, c] = pal;
-  const ang = Math.floor(R() * 360);
-  const p1 = `${Math.floor(R() * 80) + 10}% ${Math.floor(R() * 60)}%`;
-  const p2 = `${Math.floor(R() * 80) + 10}% ${Math.floor(R() * 40) + 60}%`;
-  const bg = `radial-gradient(70% 70% at ${p1}, ${shade(b, 30)}cc 0%, transparent 70%),` +
-    `radial-gradient(60% 60% at ${p2}, ${c}dd 0%, transparent 70%),` +
-    `linear-gradient(${ang}deg, ${a} 0%, ${b} 55%, ${c} 100%)`;
+  const ang = 120 + Math.floor(R() * 60);
+  const bg = `linear-gradient(${ang}deg, ${shade(a, 10)} 0%, ${b} 60%, ${shade(c, -10)} 100%)`;
   const light = kind === 'worship';
   const el = h('div.cover.cq' + (light ? '.type-light' : '') + (cls ? '.' + cls : ''), { style: `background:${bg}` });
+  el.appendChild(h('div.cv-art', { html: art(kind, pal, R) }));
   const g = glyph || GLYPH[kind];
-  if (variant !== 'plain' && g) el.appendChild(h('div.cv-glyph', icon(g)));
+  if (variant !== 'plain' && g) el.appendChild(h('div.cv-glyph', { style: `--rot:${-14 - Math.floor(R() * 14)}deg` }, icon(g)));
   if (badge) el.appendChild(h('div.cv-badge', icon('logo'), 'Tónica'));
   if (kicker) el.appendChild(h('div.cv-kick', kicker));
   if (title && variant === 'type') el.appendChild(h('div.cv-text', title));

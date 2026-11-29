@@ -33,7 +33,7 @@ export const DEFAULTS = {
   transLang: 'es',
   transMode: 'auto',       // auto (servidor → en línea) | server | online
   countIn: 0,
-  micMode: 'auto',         // ask (preguntar) | auto (al entrar en Afinar) | always (siempre activo)
+  micMode: 'auto',         // ask (preguntar) | auto (se enciende al entrar al Afinador/RTA y se apaga al salir)
   bgAudio: false,          // seguir sonando fuera de la app
   background: 'default',   // fondo de la app
   onboarded: false,
