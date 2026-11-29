@@ -12,6 +12,18 @@ const THEMES = [
   { id: 'minimal', name: 'Minimal', sub: 'Sin distracciones', prev: ['#fff', '#111', '#f4f4f4'], dprev: ['#0a0a0a', '#f2f2f2', '#1c1c1c'] },
   { id: 'stage', name: 'Escenario', sub: 'Alto contraste', prev: ['#fff', '#0033CC', '#f0f0f0'], dprev: ['#000', '#FFD60A', '#1a1a1a'] },
 ];
+const BACKGROUNDS = [
+  { id: 'default', name: 'Del diseño', l: 'var(--bg)', d: 'var(--bg)' },
+  { id: 'aurora', name: 'Aurora', l: 'radial-gradient(90% 50% at 0% 0%, rgba(255,90,130,.45), transparent 70%), radial-gradient(80% 50% at 100% 10%, rgba(80,130,255,.4), transparent 70%), radial-gradient(90% 50% at 50% 110%, rgba(60,210,180,.35), transparent 70%), #fbfbfd', d: 'radial-gradient(90% 50% at 0% 0%, rgba(255,50,110,.6), transparent 70%), radial-gradient(80% 50% at 100% 10%, rgba(70,100,255,.55), transparent 70%), radial-gradient(90% 50% at 50% 110%, rgba(30,200,160,.4), transparent 70%), #05060a' },
+  { id: 'sunset', name: 'Atardecer', l: 'linear-gradient(180deg, #ffc9a3, #ffc3d3 45%, #efe6ff)', d: 'linear-gradient(180deg, #5a1d2e, #2a1436 50%, #0b0910)' },
+  { id: 'ocean', name: 'Océano', l: 'linear-gradient(180deg, #c8e6ff, #e6f2ff 60%, #f7fbff)', d: 'linear-gradient(180deg, #08345c, #071a30 55%, #040b14)' },
+  { id: 'forest', name: 'Bosque', l: 'linear-gradient(180deg, #cfeed8, #ecf7ef 60%, #f8fcf9)', d: 'linear-gradient(180deg, #11402a, #0a1f14 55%, #050d09)' },
+  { id: 'neon', name: 'Neón', l: 'radial-gradient(90% 50% at 0% 0%, rgba(255,0,170,.35), transparent 70%), radial-gradient(90% 50% at 100% 100%, rgba(0,220,255,.35), transparent 70%), #fbf8ff', d: 'radial-gradient(90% 50% at 0% 0%, rgba(255,0,170,.65), transparent 70%), radial-gradient(90% 50% at 100% 100%, rgba(0,220,255,.55), transparent 70%), #08040f' },
+  { id: 'vinyl', name: 'Vinilo', l: 'repeating-radial-gradient(circle at 50% 120%, rgba(90,60,30,.09) 0 1px, transparent 1px 4px), #f6f0e6', d: 'repeating-radial-gradient(circle at 50% 120%, rgba(255,255,255,.07) 0 1px, transparent 1px 4px), #0c0b0b' },
+  { id: 'staff', name: 'Pentagrama', l: 'repeating-linear-gradient(180deg, transparent 0 8px, rgba(0,0,0,.12) 8px 9px), #fbfbfc', d: 'repeating-linear-gradient(180deg, transparent 0 8px, rgba(255,255,255,.12) 8px 9px), #060607' },
+  { id: 'mesh', name: 'Malla de color', l: 'radial-gradient(90% 50% at 0% 0%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 70%), radial-gradient(90% 60% at 40% 110%, rgba(0,199,190,.3), transparent 70%), #fbfbfd', d: 'radial-gradient(90% 50% at 0% 0%, color-mix(in srgb, var(--accent) 60%, transparent), transparent 70%), radial-gradient(90% 60% at 40% 110%, rgba(0,179,170,.4), transparent 70%), #050507' },
+  { id: 'concert', name: 'Escenario nocturno', l: 'conic-gradient(from 200deg at 20% -10%, transparent 0 18deg, rgba(255,200,80,.4) 26deg, transparent 36deg), conic-gradient(from 150deg at 80% -10%, transparent 0 18deg, rgba(120,140,255,.4) 26deg, transparent 36deg), #efeefa', d: 'conic-gradient(from 200deg at 20% -10%, transparent 0 18deg, rgba(255,190,70,.5) 26deg, transparent 36deg), conic-gradient(from 150deg at 80% -10%, transparent 0 18deg, rgba(110,130,255,.55) 26deg, transparent 36deg), #0d0a1a' },
+];
 const ACCENTS = ['#FA2D48', '#FF2D55', '#FF9500', '#FFCC00', '#34C759', '#00C7BE', '#32ADE6', '#007AFF', '#5856D6', '#AF52DE', '#A2845E'];
 
 export function openSettings(section) {
@@ -43,6 +55,9 @@ export function openSettings(section) {
 
     s.setContent(h('div', { style: 'padding-bottom:30px' },
       h('div.group-wrap', { style: 'margin-top:4px' }, h('div.group-h', 'Diseño'), themeCards),
+      h('div.group-wrap', { style: 'padding:0' }, h('div.group-h', { style: 'padding:0 32px 7px' }, 'Fondo'),
+        h('div.bg-picks', BACKGROUNDS.map(b => h('button.bg-pick' + ((settings.get('background') || 'default') === b.id ? '.on' : ''), { type: 'button', 'aria-label': 'Fondo ' + b.name, onclick: () => { settings.set('background', b.id); setTimeout(render, 30); } },
+          h('div.bp-prev', { style: `background:${isDark ? b.d : b.l}` }, h('i', { style: 'top:14px;width:50%' }), h('i', { style: 'top:36px;height:30px' }), h('i', { style: 'bottom:8px;height:12px;border-radius:6px' })), b.name)))),
       group([
         h('div', { style: 'padding:12px 14px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Tono'), segmented([{ value: 'auto', label: 'Automático' }, { value: 'light', label: 'Claro' }, { value: 'dark', label: 'Oscuro' }], settings.get('mode'), v => { settings.set('mode', v); setTimeout(render, 30); }, 'flush')),
         h('div', { style: 'padding:4px 0 0' }, h('div.small.muted', { style: 'padding:8px 16px 4px' }, 'Color de acento'), swatches),
@@ -52,9 +67,19 @@ export function openSettings(section) {
         h('div', { style: 'padding:12px 14px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Notación de notas y acordes'), segmented([{ value: 'latin', label: 'Do · Re · Mi' }, { value: 'american', label: 'C · D · E' }], settings.get('notation'), v => settings.set('notation', v), 'flush')),
         h('div', { style: 'padding:0 14px 12px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Grados'), segmented([{ value: 'roman', label: 'Romanos (I · ii · V7)' }, { value: 'nashville', label: 'Nashville (1 · 2m · 57)' }], settings.get('degrees'), v => settings.set('degrees', v), 'flush')),
         h('div', { style: 'padding:0 14px 12px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Mano (diagramas y diapasón)'), segmented([{ value: 'right', label: 'Diestro' }, { value: 'left', label: 'Zurdo' }], settings.get('hand'), v => settings.set('hand', v), 'flush')),
-        row({ icon: 'hz', badge: true, iconColor: '#34C759', title: 'Afinación de referencia', value: noteName(9) + ' = ' + settings.get('refA') + ' Hz', onClick: () => refSheet(render) }),
+        row({ icon: 'hz', badge: true, iconColor: '#34C759', title: 'La de referencia', value: noteName(9) + ' = ' + settings.get('refA') + ' Hz', onClick: () => refSheet(render) }),
         h('div', { style: 'padding:10px 0 12px' }, h('div.small.muted', { style: 'padding:0 16px 8px' }, 'Instrumento principal'), chips(INSTRUMENT_ORDER.map(id => ({ value: id, label: INSTRUMENTS[id].name })), settings.get('mainInst'), v => settings.set('mainInst', v))),
       ], { header: 'Música' }),
+      group([
+        h('div', { style: 'padding:12px 14px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Micrófono'),
+          segmented([{ value: 'ask', label: 'Preguntar' }, { value: 'auto', label: 'Al entrar' }, { value: 'always', label: 'Siempre activo' }], settings.get('micMode'), v => { settings.set('micMode', v); render(); }, 'flush'),
+          h('div.small.muted', { style: 'margin-top:8px;line-height:1.4' }, {
+            ask: 'Cada vez que entres al afinador o al RTA tocas «Activar micrófono».',
+            auto: 'El afinador y el RTA escuchan apenas entras, y se reactivan solos al volver a la app.',
+            always: 'El micrófono queda abierto mientras la app está abierta: el afinador responde al instante. Verás el punto naranja de iOS.',
+          }[settings.get('micMode')])),
+        row({ icon: 'speaker', badge: true, iconColor: '#FF9500', title: 'Seguir sonando fuera de la app', subtitle: 'Desactivado: todo se pausa al salir', chevron: false, trailing: h('label.switch', h('input', { type: 'checkbox', checked: settings.get('bgAudio'), onchange: e => settings.set('bgAudio', e.target.checked) }), h('span.sw-track'), h('span.sw-knob')) }),
+      ], { header: 'Micrófono y sonido', footer: 'Si el iPhone te pide permiso cada vez que abres la app: Ajustes del iPhone › Apps › Safari › Micrófono › Permitir.' }),
       group([
         row({ icon: 'sparkles', badge: true, iconColor: '#AF52DE', title: 'Asistente', subtitle: 'Te lleva a lo que pidas', chevron: false, trailing: h('label.switch', h('input', { type: 'checkbox', checked: settings.get('assistant'), onchange: e => settings.set('assistant', e.target.checked) }), h('span.sw-track'), h('span.sw-knob')) }),
       ], { header: 'Asistente', footer: 'Funciona sin internet y sin cuentas: escribe o dicta lo que buscas («afinar bajo de 5 cuerdas», «metrónomo a 90») y te lleva ahí. Desactivado, el botón redondo queda como buscador.' }),
@@ -80,7 +105,7 @@ export function openSettings(section) {
     if (section === 'server') setTimeout(() => { const el = s.body.querySelector('#server'); el && el.scrollIntoView({ block: 'start' }); section = null; }, 350);
   };
   render();
-  const off = bus.on('settings', ch => { if ('mode' in ch || 'theme' in ch) setTimeout(render, 40); });
+  const off = bus.on('settings', ch => { if ('mode' in ch || 'theme' in ch || 'accent' in ch) setTimeout(render, 40); });
   const oldClose = s.close; s.close = r => { off(); oldClose(r); };
 }
 

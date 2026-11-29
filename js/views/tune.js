@@ -5,7 +5,7 @@ import { settings, bus } from '../store.js';
 import { noteName, freqToMidi, midiToFreq, midiName } from '../theory.js';
 import { TUNER_INSTRUMENTS, getTunerInstrument } from '../instruments.js';
 import { mic, unlock, playNote, pinkNoise, engine } from '../audio.js';
-import { PitchDetector, rms, median, bandCenters, bandsFromSpectrum, ZONES, zoneOf, fmtHz } from '../dsp.js';
+import { PitchDetector, rms, median, bandCenters, bandsFromSpectrum, ZONES, zoneOf, fmtHz, THIRD_OCT, weightA, weightC } from '../dsp.js';
 import { micErrorMsg } from './widgets.js';
 import { moreButton } from './common.js';
 
@@ -32,13 +32,15 @@ export function tunePage(params, nav) {
     if (visible) current.start();
   }
   setMode(mode);
+  // si el sistema corta el micrófono (llamada, Siri, salir de la app), reactivarlo solo
+  const offEnded = bus.on('mic:ended', () => { if (visible && current) { current.stop(); setTimeout(() => visible && current.start(), 400); } });
   return {
     ...sc, title: 'Afinar',
     recent: null,
     update(p) { params = p || {}; if (p && p.modo && p.modo !== mode) setMode(p.modo); else if (p && (p.inst || p.tuning) && current && current.setInst) current.setInst(p.inst, p.tuning); },
     onShow() { visible = true; current && current.start(); },
     onHide() { visible = false; current && current.stop(); },
-    destroy() { current && current.stop(); },
+    destroy() { current && current.stop(); offEnded(); },
   };
 }
 
@@ -56,13 +58,13 @@ function tunerView(params) {
   const SENS = { baja: { gain: 3, clar: .86, floor: .004 }, media: { gain: 10, clar: .8, floor: .0015 }, alta: { gain: 30, clar: .74, floor: .0006 } };
   let sens = localStorage.getItem('tonica.tuner.sens') || 'alta';
   const levelBar = h('i', { style: 'display:block;height:100%;width:0;background:var(--green);border-radius:3px;transition:width 80ms' });
-  const levelEl = h('div', { style: 'width:120px;height:6px;border-radius:3px;background:var(--fill-2);overflow:hidden', 'aria-label': 'Nivel del micrófono' }, levelBar);
-  const sensRow = h('div.flex.mt-12', { style: 'justify-content:center;gap:8px;flex-wrap:wrap' },
+  const levelEl = h('div', { style: 'flex:1;max-width:220px;height:6px;border-radius:3px;background:var(--fill-2);overflow:hidden', 'aria-label': 'Nivel del micrófono' }, levelBar);
+  const sensRow = h('div.flex.mt-12.pad.tuner-sens', { style: 'justify-content:center;gap:8px;flex-wrap:wrap' },
+    h('div.flex', { style: 'flex-basis:100%;justify-content:center;gap:8px;margin-bottom:6px;color:var(--label-3)' }, ic('mic'), levelEl),
     h('span.small.muted', 'Sensibilidad'),
-    ...['baja', 'media', 'alta'].map(k => { const b = h('button.chip.sm' + (k === sens ? '.on' : ''), { type: 'button', onclick: () => { sens = k; localStorage.setItem('tonica.tuner.sens', k); sensRow.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); if (boost) boost.gain.value = SENS[k].gain; } }, k[0].toUpperCase() + k.slice(1)); return b; }),
-    levelEl);
+    ...['baja', 'media', 'alta'].map(k => { const b = h('button.chip.sm' + (k === sens ? '.on' : ''), { type: 'button', onclick: () => { sens = k; localStorage.setItem('tonica.tuner.sens', k); sensRow.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); if (boost) boost.gain.value = SENS[k].gain; } }, k[0].toUpperCase() + k.slice(1)); return b; }));
   const meta = h('div.chips', { style: 'justify-content:center;flex-wrap:wrap' }, instBtn, tunBtn, refBtn);
-  const noteEl = h('div.tuner-note', '—');
+  const noteEl = h('div.tuner-note.idle', '–');
   const centsEl = h('div.tuner-cents', '');
   const statusEl = h('div.tuner-status', '');
   const freqEl = h('div.small.faint.tnum', '');
@@ -137,9 +139,11 @@ function tunerView(params) {
 
   /* --- bucle de detección --- */
   let running = false, raf = 0, an = null, src = null, det = null, buf = null, hist = [], cSmooth = 0, lastHeard = 0, okTimer = 0, lastT = 0, boost = null, hp = null, lp = null, noise = .001;
+  let starting = false;
   async function start(fromBtn) {
-    if (running) return;
-    if (!granted() && !fromBtn) { gate.hidden = false; tunerBox.style.opacity = .35; return; }
+    if (running || starting) return;
+    if ((!granted() || settings.get('micMode') === 'ask') && !fromBtn) { gate.hidden = false; tunerBox.style.opacity = .35; return; }
+    starting = true;
     try {
       const m = await mic.open();
       localStorage.setItem('tonica.mic', '1');
@@ -156,7 +160,7 @@ function tunerView(params) {
       loop();
     } catch (e) {
       gate.hidden = false; errEl.classList.remove('hidden'); errEl.replaceChildren(tip(micErrorMsg(e), { warn: true }));
-    }
+    } finally { starting = false; }
   }
   function stop() {
     if (!running) return;
@@ -195,6 +199,7 @@ function tunerView(params) {
     cSmooth += (clamp(cents, -60, 60) - cSmooth) * .3;
     const pc = ((Math.round(target) % 12) + 12) % 12;
     const nm = noteName(pc, { flats: notes && /♭/.test(tuning.name) });
+    noteEl.classList.remove('idle');
     noteEl.replaceChildren(nm.replace(/[♯♭]/, ''), /[♯♭]/.test(nm) ? h('sup', nm.slice(-1)) : '', h('sub', String(Math.floor(Math.round(target) / 12) - 1)));
     centsEl.textContent = (cents > 0 ? '+' : '') + cents.toFixed(1) + ' cents';
     freqEl.textContent = freq.toFixed(2) + ' Hz → ' + midiToFreq(target, ref).toFixed(2) + ' Hz';
@@ -203,7 +208,6 @@ function tunerView(params) {
     root.classList.toggle('in-tune', inTune);
     statusEl.textContent = inTune ? '¡Afinado!' : Math.abs(cents) <= 12 ? (cents < 0 ? 'Un poco bajo · aprieta' : 'Un poco alto · afloja') : cents < 0 ? 'Bajo · aprieta la clavija' : 'Alto · afloja la clavija';
     statusEl.style.color = inTune ? 'var(--green)' : Math.abs(cents) <= 12 ? 'var(--orange)' : 'var(--red)';
-    gauge.querySelector('.g-zone').setAttribute('fill', inTune ? 'var(--green)' : 'var(--fill-2)');
     if (idx != null) {
       head.querySelectorAll('.peg').forEach(p => p.classList.toggle('near', +p.dataset.i === idx));
       strBar.querySelectorAll('.str-btn').forEach((b, i) => b.classList.toggle('near', i === idx));
@@ -212,7 +216,7 @@ function tunerView(params) {
     }
   }
   function idle() {
-    noteEl.textContent = '—'; centsEl.textContent = 'Toca una cuerda'; statusEl.textContent = ''; freqEl.textContent = '';
+    noteEl.classList.add('idle'); noteEl.textContent = '–'; centsEl.textContent = 'Toca una cuerda'; statusEl.textContent = ''; freqEl.textContent = '';
     cSmooth *= .9; needle.style.transform = `rotate(${cSmooth * 1.1}deg)`; root.classList.remove('in-tune');
   }
   idle();
@@ -225,14 +229,12 @@ function buildGauge(needle) {
   const pt = (a, r) => [cx + r * Math.sin(a * Math.PI / 180), cy - r * Math.cos(a * Math.PI / 180)];
   const arc = (a0, a1, r) => { const [x0, y0] = pt(a0, r), [x1, y1] = pt(a1, r); return `M${x0},${y0} A${r},${r} 0 0 1 ${x1},${y1}`; };
   svg.appendChild(s('path', { d: arc(-55, 55, R), stroke: 'var(--fill-2)', 'stroke-width': 14, fill: 'none', 'stroke-linecap': 'round' }));
-  const zone = s('path', { class: 'g-zone', d: arc(-4.4, 4.4, R) + ` L${pt(4.4, R - 7)[0]},${pt(4.4, R - 7)[1]}`, fill: 'var(--fill-2)' });
-  svg.appendChild(s('path', { d: arc(-5.5, 5.5, R), stroke: 'color-mix(in srgb, var(--green) 55%, transparent)', 'stroke-width': 14, fill: 'none' }));
-  svg.appendChild(zone);
+  svg.appendChild(s('path', { class: 'g-zone', d: arc(-5.5, 5.5, R), fill: 'none' }));
   for (let c = -50; c <= 50; c += 5) {
     const a = c * 1.1, long = c % 25 === 0;
     const [x0, y0] = pt(a, R - 22), [x1, y1] = pt(a, R - (long ? 40 : 30));
     svg.appendChild(s('line', { x1: x0, y1: y0, x2: x1, y2: y1, stroke: 'var(--label-3)', 'stroke-width': long ? 2.5 : 1.5, 'stroke-linecap': 'round' }));
-    if (long) { const [tx, ty] = pt(a, R - 56); svg.appendChild(s('text', { x: tx, y: ty + 4, 'text-anchor': 'middle', 'font-size': 13, fill: 'var(--label-2)', 'font-weight': 600 }, (c > 0 ? '+' : '') + c)); }
+    if (long && c !== 0) { const [tx, ty] = pt(a, R - 56); svg.appendChild(s('text', { x: tx, y: ty + 4, 'text-anchor': 'middle', 'font-size': 13, fill: 'var(--label-2)', 'font-weight': 600 }, (c > 0 ? '+' : '') + c)); }
   }
   needle.appendChild(s('line', { x1: cx, y1: cy, x2: cx, y2: cy - R + 14, stroke: 'var(--accent)', 'stroke-width': 4, 'stroke-linecap': 'round' }));
   needle.appendChild(s('circle', { cx, cy, r: 9, fill: 'var(--accent)' }));
@@ -243,47 +245,40 @@ function buildGauge(needle) {
 function headstock(inst, tuning, onPick) {
   const n = tuning.notes.length;
   const lefty = settings.get('hand') === 'left';
-  const W = 300, H = 230;
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Clavijero' });
   const inline = ['6', '4'].includes(inst.head);
-  const cx = W / 2;
-  const headW = inline ? 92 : n <= 4 ? 96 : 110, top = 18, nutY = H - 18;
-  const headX = inline ? cx - 60 : cx - headW / 2;
-  const shape = inline
-    ? `M${cx - 20},${nutY} L${cx - 26},${top + 40} Q${cx - 30},${top} ${cx + 10},${top + 6} Q${cx + 60},${top + 14} ${cx + 40},${top + 60} L${cx + 22},${nutY} Z`
-    : `M${cx - 32},${nutY} L${headX},${top + 28} Q${headX + 4},${top} ${cx},${top + 4} Q${headX + headW - 4},${top} ${headX + headW},${top + 28} L${cx + 32},${nutY} Z`;
-  svg.appendChild(s('path', { d: shape, fill: 'var(--surface-2)', stroke: 'var(--sep-strong)', 'stroke-width': 1.5 }));
-  if (inst.head === 'classical') { svg.appendChild(s('rect', { x: cx - 26, y: top + 36, width: 14, height: 120, rx: 7, fill: 'var(--bg)' })); svg.appendChild(s('rect', { x: cx + 12, y: top + 36, width: 14, height: 120, rx: 7, fill: 'var(--bg)' })); }
-  svg.appendChild(s('rect', { x: cx - 34, y: nutY - 4, width: 68, height: 8, rx: 3, fill: 'var(--label-3)' }));
-  // posiciones de clavijas
+  const W = 300, H = inline ? 64 + n * 42 : 236;
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Clavijero' });
+  const cx = W / 2, top = 16, nutY = H - 16;
   const pegs = [];
   if (inline) {
-    for (let i = 0; i < n; i++) { const y = nutY - 34 - i * ((nutY - top - 70) / Math.max(1, n - 1)); pegs.push({ i, x: cx - 70, y, side: -1, sx: cx - 14 + (i * 28 / Math.max(1, n - 1)) }); }
+    // Pala tipo eléctrica: todas las clavijas a un lado
+    svg.appendChild(s('path', { d: `M${cx - 30},${nutY} L${cx - 34},${top + 34} Q${cx - 34},${top} ${cx + 4},${top + 2} Q${cx + 52},${top + 8} ${cx + 46},${top + 64} Q${cx + 40},${top + 96} ${cx + 30},${top + 130} L${cx + 30},${nutY} Z`, fill: 'var(--surface-2)', stroke: 'var(--sep-strong)', 'stroke-width': 1.5 }));
+    const sp = (nutY - top - 74) / Math.max(1, n - 1);
+    for (let i = 0; i < n; i++) pegs.push({ i, x: cx - 84, y: nutY - 44 - i * sp, post: cx - 14, sx: cx - 22 + i * 44 / Math.max(1, n - 1) });
   } else {
+    const headW = n <= 4 ? 100 : 112, headX = cx - headW / 2;
+    svg.appendChild(s('path', { d: `M${cx - 32},${nutY} L${headX},${top + 30} Q${headX + 4},${top} ${cx},${top + 4} Q${headX + headW - 4},${top} ${headX + headW},${top + 30} L${cx + 32},${nutY} Z`, fill: 'var(--surface-2)', stroke: 'var(--sep-strong)', 'stroke-width': 1.5 }));
+    if (inst.head === 'classical') { svg.appendChild(s('rect', { x: cx - 26, y: top + 38, width: 14, height: 120, rx: 7, fill: 'var(--bg)' })); svg.appendChild(s('rect', { x: cx + 12, y: top + 38, width: 14, height: 120, rx: 7, fill: 'var(--bg)' })); }
     const left = Math.ceil(n / 2);
     for (let i = 0; i < n; i++) {
-      const isLeft = i < left;
-      const k = isLeft ? (left - 1 - i) : (i - left);
-      const count = isLeft ? left : n - left;
-      const y = nutY - 44 - k * ((nutY - top - 90) / Math.max(1, count - 1 || 1));
-      pegs.push({ i, x: isLeft ? headX - 40 : headX + headW + 40, y, side: isLeft ? -1 : 1, sx: cx - 24 + (i * 48 / Math.max(1, n - 1)) });
+      const isLeft = i < left, k = isLeft ? left - 1 - i : i - left, count = isLeft ? left : n - left;
+      const y = nutY - 46 - k * ((nutY - top - 96) / Math.max(1, count - 1));
+      pegs.push({ i, x: isLeft ? headX - 42 : headX + headW + 42, y, post: isLeft ? headX + 16 : headX + headW - 16, sx: cx - 24 + i * 48 / Math.max(1, n - 1) });
     }
   }
-  if (lefty) pegs.forEach(p => { p.x = W - p.x; p.side *= -1; p.sx = W - p.sx; });
-  // cuerdas
+  svg.appendChild(s('rect', { x: cx - 34, y: nutY - 4, width: 68, height: 8, rx: 3, fill: 'var(--label-3)' }));
+  const fx = x => (lefty ? W - x : x);
+  const r = inline && n > 4 ? 16 : 19;
   pegs.forEach(p => {
-    const postX = p.side < 0 ? (inline ? cx - 10 : headX + 14) : headX + headW - 14;
-    const px = inline ? (lefty ? W - (cx - 6) : cx - 6) : (lefty ? W - postX : postX);
-    svg.appendChild(s('line', { x1: p.sx, y1: nutY, x2: px, y2: p.y, stroke: 'var(--label-2)', 'stroke-width': 1 + (n - p.i) * .25 }));
-    svg.appendChild(s('circle', { cx: px, cy: p.y, r: 4.5, fill: 'var(--label-3)' }));
-    svg.appendChild(s('line', { x1: px, y1: p.y, x2: p.x - p.side * 18, y2: p.y, stroke: 'var(--label-3)', 'stroke-width': 3 }));
+    svg.appendChild(s('line', { x1: fx(p.sx), y1: nutY, x2: fx(p.post), y2: p.y, stroke: 'var(--label-2)', 'stroke-width': .9 + (n - p.i) * .22 }));
+    svg.appendChild(s('line', { x1: fx(p.post), y1: p.y, x2: fx(p.x), y2: p.y, stroke: 'var(--label-3)', 'stroke-width': 3, 'stroke-linecap': 'round' }));
+    svg.appendChild(s('circle', { cx: fx(p.post), cy: p.y, r: 4.5, fill: 'var(--label-3)' }));
   });
   pegs.forEach(p => {
     const m = tuning.notes[p.i];
     const g = s('g', { class: 'peg', 'data-i': p.i, role: 'button', tabindex: 0, 'aria-label': 'Cuerda ' + (n - p.i) + ' ' + midiName(m) });
-    g.appendChild(s('circle', { class: 'peg-bg', cx: p.x, cy: p.y, r: 19, fill: 'var(--surface-2)', stroke: 'var(--sep-strong)', 'stroke-width': 1.5 }));
-    const t = s('text', { x: p.x, y: p.y + 5, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 700, fill: 'currentColor' }, noteName(m % 12, { flats: /♭/.test(tuning.name) }));
-    g.appendChild(t);
+    g.appendChild(s('circle', { class: 'peg-bg', cx: fx(p.x), cy: p.y, r, fill: 'var(--surface-2)', stroke: 'var(--sep-strong)', 'stroke-width': 1.5 }));
+    g.appendChild(s('text', { x: fx(p.x), y: p.y + 5, 'text-anchor': 'middle', 'font-size': r > 17 ? 14 : 12.5, 'font-weight': 700, fill: 'currentColor' }, noteName(m % 12, { flats: /♭/.test(tuning.name) })));
     g.addEventListener('click', () => onPick(p.i));
     g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') onPick(p.i); });
     svg.appendChild(g);
@@ -302,31 +297,47 @@ const ADVICE = {
 };
 function rtaView() {
   const root = h('div');
-  let res = 3, avgMode = 'fast', weight = 'Z', ref = 'flat', frozen = false, source = 'mic', pink = null, snapshot = null;
-  const canvas = h('canvas', { 'aria-label': 'Espectro en bandas' });
-  const wrap = h('div.rta-canvas-wrap', canvas);
+  let mode = localStorage.getItem('tonica.rta.mode') || 'curve';
+  let res = 3, avgMode = 'slow', weight = 'Z', ref = 'flat', frozen = false, source = 'mic', pink = null, snapshot = null, showNotes = true, cursor = null, tall = false;
+  const canvas = h('canvas', { 'aria-label': 'Analizador de espectro en tiempo real' });
+  const noSignal = h('div.rta-nosignal', { hidden: true }, h('div.semibold', 'Sin señal del micrófono'), h('div.small', { style: 'opacity:.75;margin:4px 0 10px' }, 'El sistema pausó el micrófono (por ejemplo, al salir de la app).'),
+    h('button.btn.filled.sm', { type: 'button', onclick: () => { stop(); start(true); } }, ic('mic'), 'Reactivar'));
+  const wrap = h('div.rta-canvas-wrap.rta-pro', canvas, noSignal);
   const zonesEl = h('div.zones');
   const adviceEl = h('div.advice');
-  const levelEl = h('span.pill-badge.tnum', '— dBFS');
   const gate = h('div.mic-gate', h('div.big-ic', ic('rta')), h('h3', { style: 'font-size:1.2em;margin-bottom:6px' }, 'Analizador en tiempo real'),
     h('p.small.muted', { style: 'line-height:1.45;max-width:340px;margin:0 auto 16px' }, 'Mide qué frecuencias están altas o bajas: graves, medios graves, medios, medios agudos y agudos. Usa el micrófono o la canción que estás reproduciendo.'),
     h('button.btn.filled', { type: 'button', onclick: () => start(true) }, ic('mic'), 'Empezar a medir'));
   const errEl = h('div.pad.mt-12.hidden');
   const freezeBtn = h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Congelar', onclick: () => { frozen = !frozen; freezeBtn.classList.toggle('on', frozen); } }, ic('snowflake'));
-  const snapBtn = h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Guardar captura para comparar', onclick: () => { snapshot = snapshot ? null : smooth.slice(); snapBtn.classList.toggle('on', !!snapshot); toast(snapshot ? 'Captura guardada: se muestra como línea para comparar' : 'Captura borrada', { icon: 'pin' }); } }, ic('pin'));
+  const snapBtn = h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Guardar captura para comparar', onclick: () => {
+    snapshot = snapshot ? null : { curve: live && live.slice(), bands: bLive && bLive.slice() };
+    snapBtn.classList.toggle('on', !!snapshot); toast(snapshot ? 'Captura guardada: se muestra en verde para comparar' : 'Captura borrada', { icon: 'pin' });
+  } }, ic('pin'));
+  const tallBtn = h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Ampliar gráfico', onclick: () => { tall = !tall; wrap.classList.toggle('tall', tall); tallBtn.classList.toggle('on', tall); sizeDirty = true; } }, ic('grid'));
   const pinkBtn = h('button.chip.sm', { type: 'button', onclick: togglePink }, ic('noise'), 'Ruido rosa');
   const srcCh = chips([{ value: 'mic', label: 'Micrófono', icon: 'mic' }, { value: 'song', label: 'Canción', icon: 'note' }], source, v => { source = v; if (running) { stop(); start(); } });
+  srcCh.style.padding = '0';
+  const resChips = chips([{ value: 1, label: '1/1', sm: true }, { value: 3, label: '1/3', sm: true }, { value: 6, label: '1/6', sm: true }], res, v => { res = v; centers = bandCenters(res); bLive = bPeak = null; });
+  resChips.style.padding = '0';
+  const notesChip = h('button.chip.sm.on', { type: 'button', onclick: () => { showNotes = !showNotes; notesChip.classList.toggle('on', showNotes); } }, ic('notes'), 'Notas');
+  const modeSeg = segmented([{ value: 'curve', label: 'Curva' }, { value: 'bands', label: 'Bandas' }], mode, v => { mode = v; localStorage.setItem('tonica.rta.mode', v); paintModeRow(); }, 'flush');
+  modeSeg.style.width = '170px';
+  const modeRow = h('div.flex.between.pad.mt-8', modeSeg, h('div', notesChip, resChips));
+  function paintModeRow() { notesChip.hidden = mode !== 'curve'; resChips.hidden = mode !== 'bands'; }
+  paintModeRow();
   root.append(
-    h('div.flex.between.pad', { style: 'margin-bottom:10px' }, srcCh, h('div.flex', { style: 'gap:6px' }, freezeBtn, snapBtn)),
-    gate, wrap,
-    h('div.flex.between.pad.mt-8', h('div.chips', { style: 'padding:0' },
-      ...[[1, '1/1'], [3, '1/3'], [6, '1/6']].map(([v, l]) => { const b = h('button.chip.sm' + (v === res ? '.on' : ''), { type: 'button', onclick: () => { res = v; centers = bandCenters(res); smooth = null; peaks = null; root.querySelectorAll('.resb').forEach(x => x.classList.toggle('on', x === b)); } }, l); b.classList.add('resb'); return b; })), levelEl),
+    h('div.flex.between.pad', { style: 'margin-bottom:10px;gap:8px' }, srcCh, h('div.flex', { style: 'gap:6px' }, tallBtn, freezeBtn, snapBtn)),
+    gate, wrap, modeRow,
+    h('p.small.muted.pad', { style: 'margin-top:6px' }, 'Toca o arrastra sobre el gráfico para leer la frecuencia, el nivel y la nota. Toca dos veces para quitar el cursor.'),
     h('div.zones-title.pad.mt-16', h('div.flex.between', h('div.semibold', 'Zonas de frecuencia'), h('button.chip.sm', { type: 'button', onclick: pickRef }, h('span.refl', REF_CURVES[ref].name), ic('chevD')))),
     zonesEl, adviceEl, errEl,
-    h('div.pad.mt-16', h('div.card', h('div.flex.between', h('div', h('div.semibold', 'Ajustes de medición'), h('div.small.muted', 'Promedio y ponderación')),
-      pinkBtn),
-      h('div.mt-12', segmented([{ value: 'fast', label: 'Rápido' }, { value: 'slow', label: 'Lento' }, { value: 'inf', label: 'Promedio largo' }], avgMode, v => { avgMode = v; }, 'flush')),
-      h('div.mt-8', segmented([{ value: 'Z', label: 'Z (plana)' }, { value: 'A', label: 'Ponderación A' }, { value: 'C', label: 'C' }], weight, v => { weight = v; }, 'flush')))),
+    h('div.pad.mt-16', h('div.card', h('div.flex.between', h('div', h('div.semibold', 'Ajustes de medición'), h('div.small.muted', 'Promedio y ponderación')), pinkBtn),
+      h('div.mt-12', segmented([{ value: 'fast', label: 'Promedio rápido' }, { value: 'slow', label: 'Lento' }, { value: 'inf', label: 'Largo' }], avgMode, v => { avgMode = v; avgFrames = 0; }, 'flush')),
+      h('div.mt-8', segmented([{ value: 'Z', label: 'Z (plana)' }, { value: 'A', label: 'Ponderación A' }, { value: 'C', label: 'C' }], weight, v => { weight = v; wtab = null; }, 'flush')),
+      h('div.flex.wrap.mt-12', { style: 'gap:12px;font-size:.78em;color:var(--label-2)' },
+        h('span.flex', { style: 'gap:5px' }, h('i.rta-key', { style: 'background:#fff' }), 'En vivo'), h('span.flex', { style: 'gap:5px' }, h('i.rta-key', { style: 'background:#2f6fe4' }), 'Picos'),
+        h('span.flex', { style: 'gap:5px' }, h('i.rta-key', { style: 'background:#facc15' }), 'Promedio'), h('span.flex', { style: 'gap:5px' }, h('i.rta-key', { style: 'background:#4ade80' }), 'Captura')))),
     h('div.pad.mt-12', tip('El micrófono del teléfono no es de medición: úsalo como guía. Para afinar una sala, reproduce ruido rosa por los altavoces y mide desde el lugar del público.')));
   function pickRef() {
     const sh = sheet({ title: 'Curva de referencia', size: 'medium' });
@@ -339,24 +350,44 @@ function rtaView() {
     toast('Ruido rosa activo: baja el volumen antes de subirlo poco a poco', { icon: 'warn', ms: 3500 });
   }
 
-  let running = false, raf = 0, an = null, srcNode = null, spec = null, centers = bandCenters(3), smooth = null, peaks = null, zoneSm = null, frames = 0, usingMic = false;
+  // ---- cursor táctil
+  let lastTap = 0;
+  const setCursor = e => { const r = canvas.getBoundingClientRect(); cursor = clamp(e.clientX - r.left, P.l, P.r); };
+  canvas.addEventListener('pointerdown', e => {
+    const now = performance.now();
+    if (now - lastTap < 300) { cursor = null; lastTap = 0; return; }
+    lastTap = now; canvas.setPointerCapture(e.pointerId); setCursor(e);
+  });
+  canvas.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') { if (canvas.hasPointerCapture(e.pointerId)) setCursor(e); } });
+
+  // ---- estado de medición
+  let running = false, raf = 0, an = null, srcNode = null, spec = null, tbuf = null, usingMic = false, centers = bandCenters(3);
+  let live = null, peak = null, avg = null, bLive = null, bPeak = null, avgFrames = 0, silentFrames = 0, lastZones = 0, lastT = 0;
+  let rmsDb = -100, pkDb = -100, pkHold = -100, pkHoldT = 0, wtab = null, sizeDirty = true, plotFreqs = null, plotW = 0;
+  const P = { l: 34, r: 0, t: 46, b: 0 };
+  const DB_TOP = 0, DB_BOT = -100;
+
+  let starting = false;
   async function start(fromBtn) {
-    if (running) return;
-    if (!granted() && !fromBtn && source === 'mic') { gate.hidden = false; wrap.style.display = 'none'; return; }
+    if (running || starting) return;
+    if ((!granted() || settings.get('micMode') === 'ask') && !fromBtn && source === 'mic') { gate.hidden = false; wrap.style.display = 'none'; modeRow.hidden = true; return; }
+    starting = true;
     try {
       const c = unlock();
       if (source === 'song') {
         const { player } = await import('../player.js');
-        if (!player.song) { toast('Abre una canción en Canciones para medirla', { icon: 'note' }); source = 'mic'; srcCh.set('mic'); }
+        if (!player.song || !player.tapNode()) { toast('Abre una canción en Canciones para medirla', { icon: 'note' }); source = 'mic'; srcCh.set('mic'); }
         else { srcNode = player.tapNode(); usingMic = false; }
       }
       if (source === 'mic') { const m = await mic.open(); localStorage.setItem('tonica.mic', '1'); srcNode = m.source; usingMic = true; }
-      an = c.createAnalyser(); an.fftSize = 16384; an.smoothingTimeConstant = 0; an.minDecibels = -140; an.maxDecibels = 0;
+      an = c.createAnalyser(); an.fftSize = 8192; an.smoothingTimeConstant = 0; an.minDecibels = -140; an.maxDecibels = 0;
       srcNode.connect(an);
-      spec = new Float32Array(an.frequencyBinCount);
-      gate.hidden = true; wrap.style.display = ''; errEl.classList.add('hidden');
-      running = true; loop();
+      spec = new Float32Array(an.frequencyBinCount); tbuf = new Float32Array(2048);
+      gate.hidden = true; wrap.style.display = ''; modeRow.hidden = false; errEl.classList.add('hidden'); noSignal.hidden = true;
+      running = true; silentFrames = 0; lastT = performance.now(); sizeDirty = true;
+      loop();
     } catch (e) { errEl.classList.remove('hidden'); errEl.replaceChildren(tip(micErrorMsg(e), { warn: true })); gate.hidden = false; }
+    finally { starting = false; }
   }
   function stop() {
     if (pink) { pink.stop(); pink = null; pinkBtn.classList.remove('on'); }
@@ -366,82 +397,193 @@ function rtaView() {
     if (usingMic) mic.close();
     an = null;
   }
+
+  const xOfF = f => P.l + (Math.log10(f / 20) / 3) * (P.r - P.l);
+  const fOfX = x => 20 * Math.pow(1000, (x - P.l) / (P.r - P.l));
+  const yOfDb = v => P.t + (DB_TOP - clamp(v, DB_BOT, DB_TOP)) / (DB_TOP - DB_BOT) * (P.b - P.t);
+  const toP = d => Math.pow(10, d / 10), toDb = p => 10 * Math.log10(p + 1e-14);
+
+  function resize() {
+    const dpr = Math.min(2, devicePixelRatio || 1), W = canvas.clientWidth, H = canvas.clientHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    P.r = W - 10; P.b = H - 24;
+    plotW = Math.max(60, Math.round((P.r - P.l) / 2));
+    plotFreqs = Float32Array.from({ length: plotW }, (_, i) => 20 * Math.pow(1000, i / (plotW - 1)));
+    live = peak = avg = null; wtab = null; sizeDirty = false;
+  }
+  function weightTable() {
+    wtab = Float32Array.from(plotFreqs, f => weight === 'A' ? weightA(f) : weight === 'C' ? weightC(f) : 0);
+  }
+  function computeCurve() {
+    const binHz = an.context.sampleRate / an.fftSize, nb = spec.length;
+    const out = new Float32Array(plotW);
+    for (let i = 0; i < plotW; i++) {
+      const f = plotFreqs[i];
+      const fLo = f * Math.pow(2, -1 / 24), fHi = f * Math.pow(2, 1 / 24); // ventana de 1/12 de octava
+      const b0 = fLo / binHz, b1 = fHi / binHz;
+      let v;
+      if (b1 - b0 < 1.5) { // pocos bins: interpolación
+        const b = f / binHz, k = Math.min(nb - 2, Math.floor(b)), t = b - k;
+        v = toDb(toP(spec[k]) * (1 - t) + toP(spec[k + 1]) * t);
+      } else {
+        let p = 0, n = 0; for (let k = Math.ceil(b0); k <= Math.min(nb - 1, Math.floor(b1)); k++) { p += toP(spec[k]); n++; }
+        v = toDb(p / Math.max(1, n));
+      }
+      out[i] = v + wtab[i];
+    }
+    // suavizado ligero entre puntos vecinos
+    const sm = new Float32Array(plotW);
+    for (let i = 0; i < plotW; i++) { let p = 0, w = 0; for (let k = -2; k <= 2; k++) { const j = i + k; if (j < 0 || j >= plotW) continue; const ww = 3 - Math.abs(k); p += toP(out[j]) * ww; w += ww; } sm[i] = toDb(p / w); }
+    return sm;
+  }
   function loop() {
     if (!running) return;
     raf = requestAnimationFrame(loop);
-    if (frozen) return;
-    an.getFloatFrequencyData(spec);
-    const bands = bandsFromSpectrum(spec, an.context.sampleRate, centers, res, weight);
-    const a = avgMode === 'fast' ? .35 : avgMode === 'slow' ? .08 : 1 / Math.min(600, ++frames);
-    if (!smooth || smooth.length !== bands.length) { smooth = bands.slice(); peaks = bands.slice(); frames = 1; }
-    else for (let i = 0; i < bands.length; i++) {
-      smooth[i] = 10 * Math.log10((1 - a) * Math.pow(10, smooth[i] / 10) + a * Math.pow(10, bands[i] / 10));
-      peaks[i] = Math.max(smooth[i], peaks[i] - .25);
+    if (sizeDirty || !plotFreqs || canvas.width !== Math.round(canvas.clientWidth * Math.min(2, devicePixelRatio || 1))) resize();
+    if (!wtab) weightTable();
+    const now = performance.now(), dt = Math.min(.1, (now - lastT) / 1000); lastT = now;
+    if (!frozen) {
+      an.getFloatFrequencyData(spec);
+      an.getFloatTimeDomainData(tbuf);
+      // medidores
+      let s2 = 0, pk = 0; for (let i = 0; i < tbuf.length; i++) { const v = tbuf[i]; s2 += v * v; const a = Math.abs(v); if (a > pk) pk = a; }
+      const r = 10 * Math.log10(s2 / tbuf.length + 1e-14), pd = 20 * Math.log10(pk + 1e-9);
+      rmsDb += (r - rmsDb) * (r > rmsDb ? .5 : .12); pkDb = Math.max(pd, pkDb - 30 * dt);
+      if (pd >= pkHold || now - pkHoldT > 1500) { pkHold = pd; pkHoldT = now; }
+      // pérdida de señal (micrófono pausado por el sistema)
+      let mx = -200; for (let i = 4; i < spec.length; i += 8) if (spec[i] > mx) mx = spec[i];
+      if (usingMic && (mx <= -139 || !isFinite(mx))) { if (++silentFrames === 90) noSignal.hidden = false; }
+      else { silentFrames = 0; if (!noSignal.hidden) noSignal.hidden = true; }
+      // curva
+      const cur = computeCurve();
+      if (!live) { live = cur.slice(); peak = cur.slice(); avg = cur.slice(); avgFrames = 1; }
+      const aAvg = avgMode === 'fast' ? .08 : avgMode === 'slow' ? .025 : 1 / Math.min(1800, ++avgFrames);
+      for (let i = 0; i < plotW; i++) {
+        const v = cur[i];
+        live[i] += (v - live[i]) * (v > live[i] ? .55 : .22);
+        peak[i] = Math.max(live[i], peak[i] - 9 * dt);
+        avg[i] = toDb((1 - aAvg) * toP(avg[i]) + aAvg * toP(v));
+      }
+      // bandas
+      const bands = bandsFromSpectrum(spec, an.context.sampleRate, centers, res, weight);
+      if (!bLive || bLive.length !== bands.length) { bLive = bands.slice(); bPeak = bands.slice(); }
+      for (let i = 0; i < bands.length; i++) { bLive[i] += (bands[i] - bLive[i]) * (bands[i] > bLive[i] ? .5 : .18); bPeak[i] = Math.max(bLive[i], bPeak[i] - 9 * dt); }
     }
-    draw(); analyze();
+    draw();
+    if (now - lastZones > 250) { lastZones = now; analyze(); }
   }
   function draw() {
-    const dpr = Math.min(2, devicePixelRatio || 1);
-    const W = canvas.clientWidth, H = canvas.clientHeight;
-    if (canvas.width !== W * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
-    const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-    const cs = getComputedStyle(root);
-    const lab2 = cs.getPropertyValue('--label-2'), sep = cs.getPropertyValue('--sep');
-    const maxV = Math.max(...peaks);
-    const top = Math.min(0, Math.ceil((maxV + 6) / 10) * 10), range = 60, bottom = top - range;
-    const padL = 30, padB = 20, pw = W - padL - 6, ph = H - padB - 10;
-    g.font = '10px -apple-system, system-ui, sans-serif'; g.fillStyle = lab2; g.strokeStyle = sep; g.lineWidth = 1;
-    for (let d = 0; d <= range; d += 10) { const y = 10 + ph * d / range; g.beginPath(); g.moveTo(padL, y); g.lineTo(W - 6, y); g.stroke(); g.fillText(String(top - d), 2, y + 3); }
-    const n = smooth.length, bw = pw / n;
-    for (let i = 0; i < n; i++) {
-      const z = zoneOf(centers[i]);
-      const col = cs.getPropertyValue('--z-' + z.id).trim();
-      const v = clamp((smooth[i] - bottom) / range, 0, 1), y = 10 + ph * (1 - v);
-      g.fillStyle = col; g.globalAlpha = .9;
-      const r = Math.min(3, bw / 4);
-      roundRect(g, padL + i * bw + bw * .12, y, bw * .76, 10 + ph - y, r); g.fill();
-      g.globalAlpha = 1;
-      const pv = clamp((peaks[i] - bottom) / range, 0, 1), py = 10 + ph * (1 - pv);
-      g.fillStyle = cs.getPropertyValue('--label').trim(); g.fillRect(padL + i * bw + bw * .12, py - 1, bw * .76, 2);
+    const g = canvas.getContext('2d'), dpr = canvas.width / canvas.clientWidth, W = canvas.clientWidth, H = canvas.clientHeight;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    g.font = '10px -apple-system, system-ui, sans-serif';
+    // medidores (arriba)
+    const mL = P.l, mR = P.r - 48, mx = v => mL + (clamp(v, -80, 0) + 80) / 80 * (mR - mL);
+    g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(mL, 8, mR - mL, 7); g.fillRect(mL, 18, mR - mL, 7);
+    const grad = g.createLinearGradient(mL, 0, mR, 0); grad.addColorStop(0, '#22c55e'); grad.addColorStop(.75, '#a3e635'); grad.addColorStop(.9, '#facc15'); grad.addColorStop(1, '#ef4444');
+    g.fillStyle = grad; g.fillRect(mL, 8, mx(rmsDb) - mL, 7);
+    g.globalAlpha = .75; g.fillRect(mL, 18, mx(pkDb) - mL, 7); g.globalAlpha = 1;
+    g.fillStyle = '#fff'; g.fillRect(mx(pkHold) - 1, 17, 2, 9);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.textAlign = 'right';
+    g.fillText('RMS', mL - 4, 15); g.fillText('PICO', mL - 4, 25);
+    g.textAlign = 'center';
+    for (let d = -80; d <= 0; d += 20) g.fillText(String(d), mx(d), 37);
+    g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = '600 10px -apple-system, system-ui, sans-serif';
+    g.fillText(Math.max(-99, rmsDb).toFixed(0) + ' dB', mR + 6, 15); g.fillStyle = 'rgba(255,255,255,.7)'; g.fillText(Math.max(-99, pkHold).toFixed(0) + ' dB', mR + 6, 25);
+    g.font = '10px -apple-system, system-ui, sans-serif';
+    // rejilla
+    g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 1; g.fillStyle = 'rgba(255,255,255,.45)';
+    for (let d = DB_TOP - 10; d >= DB_BOT; d -= 10) { const y = Math.round(yOfDb(d)) + .5; g.beginPath(); g.moveTo(P.l, y); g.lineTo(P.r, y); g.stroke(); g.textAlign = 'right'; g.fillText(String(d), P.l - 5, y + 3); }
+    const FL = (P.r - P.l) > 560 ? [32, 50, 80, 125, 200, 320, 500, 800, 1200, 2000, 3200, 5000, 8000, 12000] : [32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+    g.textAlign = 'center';
+    for (const f of FL) { const x = Math.round(xOfF(f)) + .5; g.beginPath(); g.moveTo(x, P.t); g.lineTo(x, P.b); g.stroke(); g.fillText(fmtHz(f).replace(' ', ''), x, H - 8); }
+    if (mode === 'curve') {
+      if (showNotes) {
+        g.fillStyle = 'rgba(160,190,255,.55)'; g.strokeStyle = 'rgba(120,160,255,.10)';
+        for (let o = 1; o <= 8; o++) { const f = 440 * Math.pow(2, (12 * (o + 1) - 69) / 12) * (settings.get('refA') / 440); const x = Math.round(xOfF(f)) + .5; g.beginPath(); g.moveTo(x, P.t + 12); g.lineTo(x, P.b); g.stroke(); g.fillText(noteName(0) + o, x, P.t + 9); }
+      }
+      if (live) {
+        const xs = i => P.l + i / (plotW - 1) * (P.r - P.l);
+        // picos (área)
+        const pg = g.createLinearGradient(0, P.t, 0, P.b); pg.addColorStop(0, 'rgba(47,111,228,.85)'); pg.addColorStop(1, 'rgba(20,50,120,.35)');
+        g.beginPath(); g.moveTo(P.l, P.b); for (let i = 0; i < plotW; i++) g.lineTo(xs(i), yOfDb(peak[i])); g.lineTo(P.r, P.b); g.closePath(); g.fillStyle = pg; g.fill();
+        // vivo (relleno suave)
+        const lg = g.createLinearGradient(0, P.t, 0, P.b); lg.addColorStop(0, 'rgba(60,214,226,.35)'); lg.addColorStop(1, 'rgba(60,214,226,.04)');
+        g.beginPath(); g.moveTo(P.l, P.b); for (let i = 0; i < plotW; i++) g.lineTo(xs(i), yOfDb(live[i])); g.lineTo(P.r, P.b); g.closePath(); g.fillStyle = lg; g.fill();
+        const line = (arr, color, w, dash) => { g.beginPath(); for (let i = 0; i < plotW; i++) { const y = yOfDb(arr[i]); i ? g.lineTo(xs(i), y) : g.moveTo(xs(i), y); } g.strokeStyle = color; g.lineWidth = w; g.setLineDash(dash || []); g.lineJoin = 'round'; g.stroke(); g.setLineDash([]); };
+        if (snapshot && snapshot.curve && snapshot.curve.length === plotW) line(snapshot.curve, '#4ade80', 1.4, [5, 4]);
+        line(avg, '#facc15', 1.4);
+        line(live, '#ffffff', 1.8);
+      }
+    } else if (bLive) {
+      const n = bLive.length, bw = (P.r - P.l) / n;
+      const zc = ['#FF6B3D', '#FFB020', '#34C759', '#32ADE6', '#AF52DE'];
+      for (let i = 0; i < n; i++) {
+        const zi = ZONES.indexOf(zoneOf(centers[i]));
+        const x = P.l + i * bw + bw * .12, w = bw * .76, y = yOfDb(bLive[i]);
+        const bg = g.createLinearGradient(0, y, 0, P.b); bg.addColorStop(0, zc[zi]); bg.addColorStop(1, zc[zi] + '55');
+        g.fillStyle = bg; roundRect(g, x, y, w, P.b - y, Math.min(3, w / 3)); g.fill();
+        g.fillStyle = '#fff'; g.fillRect(x, yOfDb(bPeak[i]) - 1, w, 2);
+      }
+      if (snapshot && snapshot.bands && snapshot.bands.length === n) {
+        g.beginPath(); snapshot.bands.forEach((v, i) => { const x = P.l + i * bw + bw / 2, y = yOfDb(v); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+        g.strokeStyle = '#4ade80'; g.lineWidth = 1.6; g.setLineDash([5, 4]); g.stroke(); g.setLineDash([]);
+      }
     }
-    if (snapshot && snapshot.length === n) {
-      g.strokeStyle = cs.getPropertyValue('--label').trim(); g.lineWidth = 2; g.setLineDash([4, 3]); g.beginPath();
-      snapshot.forEach((v, i) => { const y = 10 + ph * (1 - clamp((v - bottom) / range, 0, 1)); const x = padL + i * bw + bw / 2; i ? g.lineTo(x, y) : g.moveTo(x, y); });
-      g.stroke(); g.setLineDash([]);
+    // cursor
+    if (cursor != null) {
+      const f = fOfX(cursor);
+      let v;
+      if (mode === 'curve' && live) v = live[Math.round((cursor - P.l) / (P.r - P.l) * (plotW - 1))];
+      else if (bLive) { const n = bLive.length, i = clamp(Math.floor((cursor - P.l) / ((P.r - P.l) / n)), 0, n - 1); v = bLive[i]; }
+      g.strokeStyle = '#ff3b5c'; g.lineWidth = 1.2; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(cursor + .5, P.t); g.lineTo(cursor + .5, P.b); g.stroke(); g.setLineDash([]);
+      if (v != null) { g.fillStyle = '#ff3b5c'; g.beginPath(); g.arc(cursor, yOfDb(v), 4, 0, Math.PI * 2); g.fill(); }
+      const m = freqToMidi(f), mi = Math.round(m), nt = midiName(mi) + (Math.abs(m - mi) > .05 ? ` ${m - mi > 0 ? '+' : ''}${Math.round((m - mi) * 100)}¢` : '');
+      const txt1 = (f >= 1000 ? (f / 1000).toFixed(2) + ' kHz' : f.toFixed(0) + ' Hz'), txt2 = (v != null ? v.toFixed(0) : '–') + ' dB · ' + nt;
+      g.font = '600 11px -apple-system, system-ui, sans-serif';
+      const bwid = Math.max(g.measureText(txt1).width, g.measureText(txt2).width) + 16;
+      const bx = cursor + 8 + bwid > P.r ? cursor - 8 - bwid : cursor + 8, by = P.t + 16;
+      g.fillStyle = 'rgba(10,14,24,.88)'; g.strokeStyle = '#ff3b5c'; g.lineWidth = 1;
+      roundRect(g, bx, by, bwid, 34, 6); g.fill(); g.stroke();
+      g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(txt1, bx + 8, by + 14); g.fillStyle = 'rgba(255,255,255,.75)'; g.font = '10.5px -apple-system, system-ui, sans-serif'; g.fillText(txt2, bx + 8, by + 27);
     }
-    g.fillStyle = lab2;
-    const labels = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-    for (const f of labels) { const i = centers.findIndex(c => Math.abs(c - f) / f < .06); if (i >= 0) { const x = padL + i * bw + bw / 2; g.textAlign = 'center'; g.fillText(fmtHz(f).replace(' ', ''), x, H - 6); } }
-    g.textAlign = 'left';
-    const total = 10 * Math.log10(smooth.reduce((s, v) => s + Math.pow(10, v / 10), 0));
-    levelEl.textContent = total.toFixed(0) + ' dBFS';
+    if (frozen) { g.fillStyle = 'rgba(255,255,255,.7)'; g.textAlign = 'left'; g.font = '600 10px -apple-system, system-ui, sans-serif'; g.fillText('CONGELADO', P.l + 4, P.t + 22); }
   }
+  // zonas (se actualizan 4 veces por segundo, sin reconstruir el DOM)
+  const zoneEls = ZONES.map(zn => {
+    const v = h('div.zv', '—'), st = h('div.zs', '·');
+    const el = h('div.zone', { style: `--zc:${zn.color}` }, h('div.zn', zn.name), v, st, h('div.zr', zn.label));
+    zonesEl.appendChild(el); return { el, v, st };
+  });
+  let zoneSm = null, lastAdvice = '';
   function analyze() {
-    const z = ZONES.map(zn => {
-      const idx = centers.map((c, i) => c >= zn.range[0] && c < zn.range[1] ? i : -1).filter(i => i >= 0);
-      const p = idx.reduce((s, i) => s + Math.pow(10, smooth[i] / 10), 0) / Math.max(1, idx.length);
-      return 10 * Math.log10(p + 1e-14);
-    });
-    if (!zoneSm) zoneSm = z.slice(); else z.forEach((v, i) => { zoneSm[i] += (v - zoneSm[i]) * .06; });
+    if (!bLive) return;
+    const third = bandsFromSpectrum(spec, an.context.sampleRate, THIRD_OCT, 3, weight);
+    const z = ZONES.map(zn => { const idx = THIRD_OCT.map((c, i) => c >= zn.range[0] && c < zn.range[1] ? i : -1).filter(i => i >= 0); return toDb(idx.reduce((s, i) => s + toP(third[i]), 0) / Math.max(1, idx.length)); });
+    if (!zoneSm) zoneSm = z.slice(); else z.forEach((v, i) => { zoneSm[i] += (v - zoneSm[i]) * .25; });
     const mean = zoneSm.reduce((a, b) => a + b) / zoneSm.length;
     const curve = REF_CURVES[ref].z;
-    const total = 10 * Math.log10(smooth.reduce((s, v) => s + Math.pow(10, v / 10), 0));
-    const signal = total > -75;
+    const total = toDb(third.reduce((s, v) => s + toP(v), 0));
+    const signal = total > -80;
     const rel = zoneSm.map((v, i) => v - mean - curve[i]);
-    zonesEl.replaceChildren(...ZONES.map((zn, i) => {
+    ZONES.forEach((zn, i) => {
       const st = !signal ? '' : rel[i] > 3 ? 'hi' : rel[i] < -3 ? 'lo' : 'ok';
-      return h('div.zone' + (st ? '.' + st : ''), { style: `--zc:${zn.color}` }, h('div.zn', zn.name), h('div.zv', signal ? (rel[i] > 0 ? '+' : '') + rel[i].toFixed(1) : '—'), h('div.zs', st === 'hi' ? 'Alto' : st === 'lo' ? 'Bajo' : st === 'ok' ? 'Bien' : '·'), h('div.zr', zn.label));
-    }));
-    if (!signal) { adviceEl.replaceChildren(h('div.adv', h('i', { style: '--zc:var(--label-3)' }), h('span.muted', 'Esperando señal… haz sonar música, tu instrumento o el ruido rosa.'))); return; }
+      const E = zoneEls[i];
+      E.el.className = 'zone' + (st ? ' ' + st : '');
+      E.v.textContent = signal ? (rel[i] > 0 ? '+' : '') + rel[i].toFixed(1) : '—';
+      E.st.textContent = st === 'hi' ? 'Alto' : st === 'lo' ? 'Bajo' : st === 'ok' ? 'Bien' : '·';
+    });
     const items = [];
-    ZONES.forEach((zn, i) => { if (rel[i] > 3) items.push([zn, ADVICE[zn.id].hi]); else if (rel[i] < -3) items.push([zn, ADVICE[zn.id].lo]); });
-    // resonancias / posibles acoples
-    for (let i = 2; i < smooth.length - 2; i++) {
-      const nb = (smooth[i - 2] + smooth[i - 1] + smooth[i + 1] + smooth[i + 2]) / 4;
-      if (smooth[i] - nb > 9 && smooth[i] > total - 25) items.push([zoneOf(centers[i]), `Pico en ${fmtHz(centers[i])}Hz (+${(smooth[i] - nb).toFixed(0)} dB sobre sus vecinas): posible resonancia o acople. Recórtalo con un EQ estrecho (Q alto).`]);
+    if (!signal) items.push(['var(--label-3)', 'Esperando señal… haz sonar música, tu instrumento o el ruido rosa.']);
+    else {
+      ZONES.forEach((zn, i) => { if (rel[i] > 3) items.push([zn.color, ADVICE[zn.id].hi]); else if (rel[i] < -3) items.push([zn.color, ADVICE[zn.id].lo]); });
+      for (let i = 2; i < third.length - 2; i++) {
+        const nb = (third[i - 2] + third[i - 1] + third[i + 1] + third[i + 2]) / 4;
+        if (third[i] - nb > 9 && third[i] > total - 25) items.push([zoneOf(THIRD_OCT[i]).color, `Pico en ${fmtHz(THIRD_OCT[i])}Hz (+${(third[i] - nb).toFixed(0)} dB sobre sus vecinas): posible resonancia o acople. Recórtalo con un EQ estrecho (Q alto).`]);
+      }
+      if (!items.length) items.push(['var(--green)', 'Respuesta equilibrada respecto a la curva elegida. ¡Buen sonido!']);
     }
-    if (!items.length) items.push([{ color: 'var(--green)' }, 'Respuesta equilibrada respecto a la curva elegida. ¡Buen sonido!']);
-    adviceEl.replaceChildren(...items.slice(0, 5).map(([zn, t]) => h('div.adv', h('i', { style: `--zc:${zn.color}` }), h('span', t))));
+    const key = items.slice(0, 5).map(x => x[1]).join('|');
+    if (key !== lastAdvice) { lastAdvice = key; adviceEl.replaceChildren(...items.slice(0, 5).map(([c, t]) => h('div.adv', h('i', { style: `--zc:${c}` }), h('span', t)))); }
   }
   return { el: root, start: () => start(false), stop };
 }

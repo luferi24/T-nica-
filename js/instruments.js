@@ -121,7 +121,9 @@ export function voicingInfo(frets) {
     if (idx.length >= 2) {
       const from = idx[0], to = idx[idx.length - 1];
       const ok = frets.slice(from, to + 1).every(f => f >= min) && frets.slice(from, to + 1).filter(f => f === -1).length === 0;
-      if (ok && to - from >= 2) barre = { fret: min, from, to };
+      const played = frets.map((f, i) => (f >= 0 ? i : -1)).filter(i => i >= 0);
+      const needs = fretted.length > 4 || (from === played[0] && to === played[played.length - 1]);
+      if (ok && to - from >= 2 && needs) barre = { fret: min, from, to };
     }
   }
   return { base, barre, span: max - min };

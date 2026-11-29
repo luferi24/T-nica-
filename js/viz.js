@@ -48,8 +48,8 @@ export function fretboard({ tuning, frets = 15, marks = [], onTap, lefty = setti
   const n = tuning.length;
   const fw = i => 56 - i * 1.3; // trastes que se estrechan
   const xs = [0]; for (let i = 1; i <= frets; i++) xs.push(xs[i - 1] + fw(i));
-  const nut = 36, W = nut + xs[frets] + 14, top = 18, gap = n > 5 ? 22 : 26, H = top + gap * (n - 1) + 30;
-  const X = f => lefty ? W - (nut + (f === 0 ? -16 : xs[f] - fw(f) / 2)) : nut + (f === 0 ? -16 : xs[f] - fw(f) / 2);
+  const nut = 54, W = nut + xs[frets] + 14, top = 18, gap = n > 5 ? 22 : 26, H = top + gap * (n - 1) + 30;
+  const X = f => lefty ? W - (nut + (f === 0 ? -19 : xs[f] - fw(f) / 2)) : nut + (f === 0 ? -19 : xs[f] - fw(f) / 2);
   const XL = f => lefty ? W - (nut + xs[f]) : nut + xs[f];
   const Y = st => top + gap * (n - 1 - st); // cuerda aguda arriba
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Diapasón' });
@@ -65,7 +65,7 @@ export function fretboard({ tuning, frets = 15, marks = [], onTap, lefty = setti
   // cuerdas
   for (let st = 0; st < n; st++) {
     svg.appendChild(s('line', { x1: lefty ? 0 : nut, x2: lefty ? W - nut : W - 6, y1: Y(st), y2: Y(st), stroke: 'var(--label-2)', 'stroke-width': .8 + (n - 1 - (n - 1 - st)) * 0 + (st < n / 2 ? 1.6 - st * .2 : .9) }));
-    svg.appendChild(s('text', { x: lefty ? W - 10 : 10, y: Y(st) + 4, 'font-size': 10, 'font-weight': 700, 'text-anchor': 'middle', fill: 'var(--label-2)' }, noteName(tuning[st] % 12)));
+    svg.appendChild(s('text', { x: lefty ? W - 12 : 12, y: Y(st) + 3.5, 'font-size': 9.5, 'font-weight': 700, 'text-anchor': 'middle', fill: 'var(--label-2)' }, noteName(tuning[st] % 12)));
   }
   const layer = s('g'); svg.appendChild(layer);
   const dotEls = new Map();
@@ -108,10 +108,11 @@ export function keyboard({ from = 48, to = 72, marks = new Map(), onTap, height 
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': 'Teclado' });
   const keyEls = new Map();
   const xOf = new Map(); whites.forEach((m, i) => xOf.set(m, i * ww));
+  const octLabels = new Map();
   whites.forEach((m, i) => {
     const r = s('rect', { x: i * ww + .5, y: .5, width: ww - 1, height: H - 1, rx: 5, fill: '#fff', stroke: 'rgba(0,0,0,.25)', class: 'kb-key' });
     r.dataset.midi = m; svg.appendChild(r); keyEls.set(m, r);
-    if (m % 12 === 0) svg.appendChild(s('text', { x: i * ww + ww / 2, y: H - 8, 'font-size': 9, 'text-anchor': 'middle', fill: '#999', 'pointer-events': 'none' }, noteName(0) + (Math.floor(m / 12) - 1)));
+    if (m % 12 === 0) { const t = s('text', { x: i * ww + ww / 2, y: H - 8, 'font-size': 9, 'text-anchor': 'middle', fill: '#999', 'pointer-events': 'none' }, noteName(0) + (Math.floor(m / 12) - 1)); svg.appendChild(t); octLabels.set(m, t); }
   });
   for (let m = from; m <= to; m++) if (isBlack(m)) {
     const x = xOf.get(m - 1) + ww - 10;
@@ -121,14 +122,21 @@ export function keyboard({ from = 48, to = 72, marks = new Map(), onTap, height 
   const lab = s('g', { 'pointer-events': 'none' }); svg.appendChild(lab);
   function draw(mk) {
     lab.replaceChildren();
-    keyEls.forEach((r, m) => r.setAttribute('fill', isBlack(m) ? '#1c1c1e' : '#fff'));
+    keyEls.forEach(r => { r.style.fill = ''; });
+    octLabels.forEach(t => { t.style.display = ''; });
     mk.forEach((v, m) => {
       const r = keyEls.get(m); if (!r) return;
-      r.setAttribute('fill', v.color || (v.root ? 'var(--accent)' : isBlack(m) ? '#5a5a66' : '#d6d6de'));
-      if (v.color || v.root || v.fill) r.setAttribute('fill', v.color || (v.root ? 'var(--accent)' : v.fill));
+      const black = isBlack(m);
+      const strong = !!(v.color || v.root || v.fill);
+      r.style.fill = v.color || (v.root ? 'var(--accent)' : v.fill) || (black ? 'color-mix(in srgb, var(--accent) 70%, #000)' : 'color-mix(in srgb, var(--accent) 24%, #fff)');
+      if (v.label && octLabels.has(m)) octLabels.get(m).style.display = 'none';
       const x = +r.getAttribute('x') + +r.getAttribute('width') / 2;
-      const y = isBlack(m) ? H * .62 - 10 : H - 22;
-      if (v.label) lab.appendChild(s('text', { x, y, 'font-size': 10, 'font-weight': 700, 'text-anchor': 'middle', fill: v.root || v.color ? '#fff' : isBlack(m) ? '#fff' : '#333' }, v.label));
+      const y = black ? H * .62 - 9 : H - 12;
+      if (v.label) {
+        const t = s('text', { x, y, 'font-size': black ? 9 : 10.5, 'font-weight': 700, 'text-anchor': 'middle' }, v.label);
+        t.style.fill = strong || black ? '#fff' : 'color-mix(in srgb, var(--accent) 60%, #000)';
+        lab.appendChild(t);
+      }
     });
   }
   draw(marks);
@@ -138,7 +146,7 @@ export function keyboard({ from = 48, to = 72, marks = new Map(), onTap, height 
     downKey = +t.dataset.midi; onTap && onTap(downKey);
     flash(downKey);
   });
-  function flash(m) { const r = keyEls.get(m); if (!r) return; const old = r.getAttribute('fill'); r.setAttribute('fill', 'var(--accent-2)'); setTimeout(() => r.setAttribute('fill', old), 180); }
+  function flash(m) { const r = keyEls.get(m); if (!r) return; const old = r.style.fill; r.style.fill = 'var(--accent-2)'; setTimeout(() => { r.style.fill = old; }, 180); }
   const wrap = h('div.keyboard-wrap'); wrap.appendChild(svg);
   wrap.update = draw; wrap.flash = flash;
   wrap.scrollToMidi = m => requestAnimationFrame(() => { const x = xOf.get(m) || xOf.get(m - 1) || 0; wrap.scrollLeft = Math.max(0, x - 40); });

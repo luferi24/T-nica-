@@ -1,6 +1,17 @@
 // Utilidades de interfaz: constructor de DOM y componentes al estilo iOS.
 import { icon } from './icons.js';
 
+// Evita que valores vacíos (null/undefined/false) aparezcan como texto «null» al insertar contenido.
+for (const proto of [Element.prototype, DocumentFragment.prototype]) {
+  for (const m of ['append', 'prepend', 'replaceChildren']) {
+    const orig = proto[m];
+    if (!orig || orig.__tonica) continue;
+    const patched = function (...args) { return orig.apply(this, args.filter(a => a != null && a !== false)); };
+    patched.__tonica = true;
+    proto[m] = patched;
+  }
+}
+
 /** h('div.a.b', {onclick, style, attrs}, ...hijos) */
 export function h(sel, props, ...children) {
   let tag = 'div', id = null, classes = [];

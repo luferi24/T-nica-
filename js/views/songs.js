@@ -850,6 +850,7 @@ function buildPlayer(song) {
     }
     if (rollDraw) rollDraw(t);
   }
+  subs.push(bus.on('app:hidden', () => { if (ad && ad.playing) ad.pause(); }));
   if (ad) subs.push(ad.on(kind => { if (kind === 'state' || kind === 'ready') paintTransport(); onTime(); }));
   else {
     const sigOf = st => st.mode + '|' + st.ready + '|' + st.tracks.map(t => t.id).join(',');

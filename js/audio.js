@@ -6,6 +6,7 @@ export const engine = {
   get ctx() { return ensure(); },
   get out() { ensure(); return master; },
   get time() { return ensure().currentTime; },
+  get existing() { return ctx; },
   ensure, unlock, setSession,
 };
 function ensure() {
@@ -342,27 +343,41 @@ export const metronome = (() => {
 
 /* ---------- Micrófono ---------- */
 export const mic = (() => {
-  let stream = null, source = null, users = 0;
+  let stream = null, source = null, users = 0, keep = false, opening = null;
+  const alive = () => !!stream && stream.getAudioTracks().length > 0 && stream.getAudioTracks().every(t => t.readyState === 'live');
+  function teardown() {
+    if (stream) stream.getTracks().forEach(t => { try { t.stop(); } catch (e) { /* ok */ } });
+    try { source && source.disconnect(); } catch (e) { /* ok */ }
+    stream = null; source = null; setSession('playback');
+  }
   return {
-    get active() { return !!stream; },
+    get active() { return alive(); },
+    get keep() { return keep; },
+    get users() { return users; },
+    /** Abre (o reutiliza) el micrófono. Si el sistema lo había cortado, lo vuelve a pedir. */
     async open() {
       const c = unlock();
+      if (stream && !alive()) teardown();
       if (!stream) {
-        setSession('play-and-record');
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-        source = c.createMediaStreamSource(stream);
+        if (!opening) opening = (async () => {
+          setSession('play-and-record');
+          const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+          st.getAudioTracks().forEach(t => t.addEventListener('ended', () => { if (stream === st) { teardown(); bus.emit('mic:ended'); } }));
+          stream = st; source = c.createMediaStreamSource(st);
+        })().finally(() => { opening = null; });
+        await opening;
       }
+      if (c.state !== 'running') c.resume().catch(() => {});
       users++;
       return { ctx: c, source, stream };
     },
     close() {
       users = Math.max(0, users - 1);
-      if (users === 0 && stream) {
-        stream.getTracks().forEach(t => t.stop()); stream = null;
-        try { source.disconnect(); } catch (e) { /* ok */ }
-        source = null; setSession('playback');
-      }
+      if (users === 0 && stream && !keep) teardown();
     },
+    /** Mantener el micrófono abierto aunque ninguna pantalla lo use (modo «Siempre activo»). */
+    setKeep(v) { keep = !!v; if (!keep && users === 0 && stream) teardown(); },
+    release() { users = 0; teardown(); },
     supported: () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
   };
 })();

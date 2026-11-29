@@ -13,9 +13,15 @@ import { Arranger } from '../arranger.js';
 import { PitchDetector, rms, median } from '../dsp.js';
 
 /** Contexto de limpieza: los widgets registran cómo detenerse al salir de la página. */
+const liveCtx = new Set();
+bus.on('app:hidden', () => { [...liveCtx].forEach(c => c.cleanup()); });
 export function createCtx() {
   const fns = new Set();
-  return { add(fn) { fns.add(fn); return fn; }, cleanup() { fns.forEach(f => { try { f(); } catch (e) { console.error(e); } }); } };
+  const ctx = {
+    add(fn) { fns.add(fn); liveCtx.add(ctx); return fn; },
+    cleanup() { fns.forEach(f => { try { f(); } catch (e) { console.error(e); } }); liveCtx.delete(ctx); },
+  };
+  return ctx;
 }
 /** Sustituye {c:Em} y {n:E} por nombres según la notación. */
 export function fmt(text) {
@@ -133,7 +139,7 @@ export function strumPlayer({ pattern = 'D.DU.UDU', bpm = 80, chords = ['G', 'D'
     return { el: h('div.sb', ar, h('span.cnt', count[i] || '')), ar };
   });
   const chordRow = h('div.chips', { style: 'padding:0;justify-content:center;flex-wrap:wrap' }, parsed.map(c => h('span.chip.sm', chordName(c))));
-  wrap.appendChild(h('div.strum', cells.map(c => c.el)));
+  wrap.appendChild(h('div.strum' + (slots > 8 ? '.dense' : ''), { style: `--n:${slots}` }, cells.map(c => c.el)));
   wrap.appendChild(h('div.mt-12', chordRow));
   let tempo = bpm, tr = null;
   const g = groove && GROOVES[groove];
@@ -297,7 +303,7 @@ export function keysView({ chords = [], inversions = false, highlight, from = 'C
   const f = parseNote(from), t = parseNote(to);
   const kb = keyboard({ from: chords.length ? 48 : f, to: chords.length ? 76 : t, marks: new Map(), height: 110, onTap: m => playNote('piano', m, { dur: 1 }) });
   kb.style.padding = '0';
-  if (highlight) kb.update(new Map(highlight.map(n => [parseNote(n), { root: true, label: label ? midiName(parseNote(n)) : '' }])));
+  if (highlight) kb.update(new Map(highlight.map(n => { const m = parseNote(n); return [m, { root: highlight.length <= 4, label: label ? (highlight.length <= 4 ? midiName(m) : noteName(m % 12)) : '' }]; })));
   let cur = null, inv = 0;
   const show = () => {
     if (!cur) return;
