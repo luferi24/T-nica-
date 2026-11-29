@@ -53,6 +53,14 @@ function tunerView(params) {
   const tunBtn = h('button.chip', { type: 'button', onclick: pickTuning });
   const refBtn = h('button.chip', { type: 'button', onclick: pickRef });
   const autoBtn = h('button.chip', { type: 'button', onclick: () => { manual = null; paintStrings(); } }, 'Auto');
+  const SENS = { baja: { gain: 3, clar: .86, floor: .004 }, media: { gain: 10, clar: .8, floor: .0015 }, alta: { gain: 30, clar: .74, floor: .0006 } };
+  let sens = localStorage.getItem('tonica.tuner.sens') || 'alta';
+  const levelBar = h('i', { style: 'display:block;height:100%;width:0;background:var(--green);border-radius:3px;transition:width 80ms' });
+  const levelEl = h('div', { style: 'width:120px;height:6px;border-radius:3px;background:var(--fill-2);overflow:hidden', 'aria-label': 'Nivel del micrófono' }, levelBar);
+  const sensRow = h('div.flex.mt-12', { style: 'justify-content:center;gap:8px;flex-wrap:wrap' },
+    h('span.small.muted', 'Sensibilidad'),
+    ...['baja', 'media', 'alta'].map(k => { const b = h('button.chip.sm' + (k === sens ? '.on' : ''), { type: 'button', onclick: () => { sens = k; localStorage.setItem('tonica.tuner.sens', k); sensRow.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b)); if (boost) boost.gain.value = SENS[k].gain; } }, k[0].toUpperCase() + k.slice(1)); return b; }),
+    levelEl);
   const meta = h('div.chips', { style: 'justify-content:center;flex-wrap:wrap' }, instBtn, tunBtn, refBtn);
   const noteEl = h('div.tuner-note', '—');
   const centsEl = h('div.tuner-cents', '');
@@ -69,7 +77,7 @@ function tunerView(params) {
     h('button.btn.filled', { type: 'button', onclick: () => start(true) }, ic('mic'), 'Activar micrófono'));
   const errEl = h('div.pad.mt-12.hidden');
   const tunerBox = h('div.tuner', noteEl, centsEl, statusEl, gauge, freqEl);
-  root.append(meta, gate, tunerBox, h('div.pad', head, strBar), h('div.chips.mt-12', { style: 'justify-content:center' }, autoBtn), errEl,
+  root.append(meta, gate, tunerBox, sensRow, h('div.pad', head, strBar), h('div.chips.mt-12', { style: 'justify-content:center' }, autoBtn), errEl,
     h('div.pad.mt-16', tip('Toca una cuerda en el clavijero para fijarla y oír su nota de referencia. En «Auto», Tónica reconoce la cuerda que suena.')));
 
   function paintMeta() {
@@ -128,7 +136,7 @@ function tunerView(params) {
   }
 
   /* --- bucle de detección --- */
-  let running = false, raf = 0, an = null, src = null, det = null, buf = null, hist = [], cSmooth = 0, lastHeard = 0, okTimer = 0, lastT = 0;
+  let running = false, raf = 0, an = null, src = null, det = null, buf = null, hist = [], cSmooth = 0, lastHeard = 0, okTimer = 0, lastT = 0, boost = null, hp = null, lp = null, noise = .001;
   async function start(fromBtn) {
     if (running) return;
     if (!granted() && !fromBtn) { gate.hidden = false; tunerBox.style.opacity = .35; return; }
@@ -138,7 +146,11 @@ function tunerView(params) {
       gate.hidden = true; tunerBox.style.opacity = 1; errEl.classList.add('hidden');
       src = m.source; an = m.ctx.createAnalyser();
       an.fftSize = inst.range[0] < 50 ? 8192 : 4096; an.smoothingTimeConstant = 0;
-      src.connect(an);
+      // filtro al rango del instrumento + amplificación: capta cuerdas tocadas suave
+      hp = m.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = inst.range[0] * .7; hp.Q.value = .5;
+      lp = m.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(4000, inst.range[1] * 1.4); lp.Q.value = .5;
+      boost = m.ctx.createGain(); boost.gain.value = SENS[sens].gain;
+      src.connect(hp); hp.connect(lp); lp.connect(boost); boost.connect(an);
       buf = new Float32Array(an.fftSize); det = new PitchDetector(m.ctx.sampleRate, an.fftSize);
       running = true; lastT = performance.now();
       loop();
@@ -149,20 +161,26 @@ function tunerView(params) {
   function stop() {
     if (!running) return;
     running = false; cancelAnimationFrame(raf);
-    try { src.disconnect(an); } catch (e) { /* ok */ }
-    mic.close(); an = null;
+    try { src.disconnect(hp); } catch (e) { /* ok */ }
+    mic.close(); an = null; boost = null; levelBar.style.width = '0';
   }
   function loop() {
     if (!running) return;
     raf = requestAnimationFrame(loop);
     const now = performance.now(), dt = now - lastT; lastT = now;
     an.getFloatTimeDomainData(buf);
-    const lvl = rms(buf);
+    if (an.context.state !== 'running') { centsEl.textContent = 'Toca la pantalla para activar el micrófono'; an.context.resume().catch(() => {}); return; }
+    const S = SENS[sens];
+    const lvl = rms(buf) / S.gain; // nivel real del micrófono
+    const gate = Math.max(S.floor, noise * 2.2);
+    levelBar.style.width = Math.min(100, Math.sqrt(lvl / .05) * 100) + '%';
+    levelBar.style.background = lvl > gate ? 'var(--green)' : 'var(--label-3)';
     let f = 0;
-    if (lvl > .006) { const r = det.detect(buf, { minF: inst.range[0], maxF: inst.range[1], minClarity: .85 }); f = r.freq; }
-    if (f) { hist.push(f); if (hist.length > 5) hist.shift(); } else if (now - lastHeard > 250) hist = [];
-    if (hist.length >= 3) { lastHeard = now; show(median(hist), dt); }
-    else if (now - lastHeard > 1400) idle();
+    if (lvl > gate) { const r = det.detect(buf, { minF: inst.range[0], maxF: inst.range[1], minClarity: S.clar }); f = r.freq; }
+    if (!f) noise += (Math.min(lvl, .02) - noise) * (lvl < noise ? .2 : .01); // aprende el ruido de la sala
+    if (f) { hist.push(f); if (hist.length > 5) hist.shift(); } else if (now - lastHeard > 400) hist = [];
+    if (hist.length >= 2) { lastHeard = now; show(median(hist), dt); }
+    else if (now - lastHeard > 2500) idle();
   }
   function show(freq, dt) {
     const ref = settings.get('refA');
