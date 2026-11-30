@@ -96,7 +96,7 @@ export const projects = {
 
 /* ---------- Zona libre: letras, acordes y tonos que escribe el usuario (sin sugerencias) ---------- */
 let noteData = load('tonica.libre', []);
-const FIELDS = ['title', 'artist', 'key', 'bpm', 'capo', 'chords', 'lyrics', 'notes'];
+const FIELDS = ['title', 'artist', 'key', 'bpm', 'time', 'capo', 'chords', 'lyrics', 'notes'];
 export const freeNotes = {
   list: () => noteData.slice().sort((a, b) => b.updated - a.updated),
   get: id => noteData.find(n => n.id === id) || null,

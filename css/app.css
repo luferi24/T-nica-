@@ -5,7 +5,7 @@
    ========================================================================== */
 
 :root {
-  --app-v: "1.4.0"; /* debe coincidir con APP_V en js/app.js */
+  --app-v: "1.5.0"; /* debe coincidir con APP_V en js/app.js */
   --ts: 1;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -1561,3 +1561,22 @@ textarea.field { height: auto; min-height: 120px; padding: 12px 14px; line-heigh
 .lr-pre { margin: 0; font-family: var(--mono); font-size: .92em; line-height: 1.6; white-space: pre; overflow-x: auto; user-select: text; -webkit-user-select: text; padding-bottom: 4px; }
 .libre-read.wrap .lr-pre { white-space: pre-wrap; word-break: break-word; }
 .lr-notes { font-family: var(--font); white-space: pre-wrap; }
+
+/* Zona libre: secciones, intérprete y lectura tipo chart */
+.libre-meta { grid-template-columns: 1.2fr 1fr 1fr 1fr !important; }
+.libre-smart { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--card-shadow); margin-top: 6px; }
+.libre-smart .small { line-height: 1.35; margin-top: 2px; }
+.libre-secbar { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.libre-secbar::-webkit-scrollbar { display: none; }
+.libre-secbar .chip svg { width: 13px; height: 13px; }
+.libre-prev { display: flex; flex-direction: column; gap: 8px; }
+.libre-prev-pre { font-size: 12.5px; padding: 12px; border-radius: 12px; background: var(--fill-3); max-height: 46vh; overflow: auto; }
+.lr-map { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 8px 0 4px; }
+.lr-badge { position: relative; min-width: 26px; height: 26px; padding: 0 4px; border-radius: 13px; display: inline-grid; place-items: center; font-size: 10.5px; font-weight: 800; border: 1.6px solid var(--sc, var(--label-3)); color: var(--label); background: var(--bg); }
+.lr-badge sup { position: absolute; top: -6px; right: -6px; font-size: 9px; font-weight: 800; }
+.lr-sec { position: relative; margin-top: 22px; padding: 18px 14px 10px; border-radius: 14px; border: 1px solid var(--sep-strong); }
+.lr-sech { position: absolute; top: -13px; left: 10px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--sheet); }
+.lr-secname { font-size: 12.5px; font-weight: 800; letter-spacing: .12em; }
+.lr-rep { font-size: 11px; font-weight: 800; color: var(--sc); }
+.lr-notes2 { text-align: right; font-size: 12px; color: var(--label-2); margin: -4px 0 6px; line-height: 1.35; }
+.lr-ch { color: var(--accent); font-weight: 800; }
