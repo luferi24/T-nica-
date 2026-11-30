@@ -64,3 +64,4 @@ Con una GPU NVIDIA la separación tarda segundos: instala la versión CUDA de Py
 | `TONICA_MAX_MB` | Tamaño máximo del archivo | `60` |
 | `TONICA_MAX_MINUTES` | Duración máxima | `12` |
 | `TONICA_FAKE` | Modo demostración sin IA | `0` |
+| `AUDD_TOKEN` | Clave de AudD para «Reconocer canción» (así no hace falta ponerla en cada teléfono) | (sin clave) |

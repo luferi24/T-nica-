@@ -8,6 +8,7 @@ Endpoints:
   GET    /jobs/{id}/stems/{name}   descarga una pista en MP3
   DELETE /jobs/{id}                borra el trabajo
   POST   /translate                {lines, source, target} → {lines}
+  POST   /identify                 fragmento de audio (multipart: file) → resultado de AudD
 
 Variables de entorno:
   TONICA_TOKEN        clave de acceso (recomendada si el servidor es público)
@@ -15,6 +16,7 @@ Variables de entorno:
   TONICA_MAX_MB       tamaño máximo de archivo (60)
   TONICA_MAX_MINUTES  duración máxima en minutos (12)
   TONICA_FAKE=1       modo demostración: separa con filtros (sin IA) para probar la app
+  AUDD_TOKEN          clave de AudD para reconocer canciones (opcional)
 """
 import os
 import queue
@@ -80,6 +82,7 @@ def info():
         "demo": FAKE,
         "auth": bool(TOKEN),
         "queue": work.qsize(),
+        "identify": bool(os.environ.get("AUDD_TOKEN", "").strip()),
     }
 
 
@@ -300,3 +303,29 @@ def translate_lines(body: TranslateIn, x_tonica_token: Optional[str] = Header(de
     if t is None:
         raise HTTPException(400, f"Par de idiomas no instalado: {body.source} → {body.target}")
     return {"lines": [t.translate(l) if l.strip() else "" for l in body.lines]}
+
+
+# ---------- Reconocer canciones (reenvía el fragmento a AudD con la clave del servidor) ----------
+@app.post("/identify")
+async def identify(file: UploadFile = File(...), x_tonica_token: Optional[str] = Header(default=None)):
+    check(x_tonica_token)
+    token = os.environ.get("AUDD_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(501, "El servidor no tiene AUDD_TOKEN configurado")
+    data = await file.read()
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(413, "Fragmento demasiado grande")
+    import json
+    import urllib.request
+    boundary = "----tonica" + uuid.uuid4().hex
+    parts = []
+    for name, value in (("api_token", token), ("return", "apple_music,spotify")):
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="fragmento.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode() + data + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    req = urllib.request.Request("https://api.audd.io/", data=b"".join(parts), headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"No se pudo consultar AudD: {e}")

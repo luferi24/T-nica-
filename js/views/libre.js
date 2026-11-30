@@ -220,10 +220,17 @@ function roadmapEl(sections) {
   const r = roadmap(sections); if (r.length < 2) return null;
   return h('div.lr-map', r.map(x => h('span.lr-badge', { style: `--sc:${(SECTION_TYPES[x.type] || SECTION_TYPES.other).color}` }, x.abbr, x.count > 1 ? h('sup', x.count) : null)));
 }
-function readMode(n) {
+// Velocidad del desplazamiento: 100 niveles en escala logarítmica (muy lento → rápido).
+// Se mide en píxeles por segundo a tamaño de letra 20 y se ajusta con el tamaño, para que las líneas por minuto no cambien.
+const SPD_MIN = 2.5, SPD_MAX = 260;
+const pxPerSec = L => SPD_MIN * Math.pow(SPD_MAX / SPD_MIN, (L - 1) / 99);
+const levelFor = v => Math.max(1, Math.min(100, Math.round(1 + 99 * Math.log(Math.max(SPD_MIN, v) / SPD_MIN) / Math.log(SPD_MAX / SPD_MIN))));
+const mmss = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+export function readMode(n) {
   if (!n) return;
-  let fs = +(localStorage.getItem('tonica.libre.fs') || 20), lock = null, speed = 0, raf = 0, last = 0;
+  let fs = +(localStorage.getItem('tonica.libre.fs') || 20), lock = null;
   let wrapLines = localStorage.getItem('tonica.libre.wrap') === '1';
+  let level = n.scrollLevel || 40, playing = false, pos = 0, last = 0, raf = 0, hold = false, ours = -1, saveT = 0;
   const body = h('div.libre-read');
   const sections = parseChart(n.lyrics);
   const paint = () => {
@@ -234,15 +241,55 @@ function readMode(n) {
       roadmapEl(sections),
       n.chords ? h('div.lr-block', h('div.lr-h', 'Acordes'), h('pre.lr-pre', n.chords)) : null,
       ...sections.map(sectionEl),
-      n.notes ? h('div.lr-block', h('div.lr-h', 'Notas'), h('pre.lr-pre.lr-notes', n.notes)) : null);
+      n.notes ? h('div.lr-block', h('div.lr-h', 'Notas'), h('pre.lr-pre.lr-notes', n.notes)) : null,
+      h('div.lr-end'));
   };
+  const scroller = () => s.el.querySelector('.sheet-body');
+  // ---- motor: posición en punto flotante; la parte entera va en scrollTop y la fracción en una traslación (subpíxel, muy suave)
+  function frame(ts) {
+    if (!playing) return;
+    const el = scroller(); if (!el) return;
+    const dt = last ? Math.min(.05, (ts - last) / 1000) : 0; last = ts;
+    if (!hold) {
+      pos += pxPerSec(level) * (fs / 20) * dt;
+      const max = el.scrollHeight - el.clientHeight;
+      if (pos >= max) { pos = max; setPos(el); stop(); return; }
+      setPos(el);
+    }
+    raf = requestAnimationFrame(frame);
+  }
+  function setPos(el) { const ip = Math.floor(pos); if (el.scrollTop !== ip) { ours = ip; el.scrollTop = ip; } body.style.transform = `translate3d(0,${-(pos - ip).toFixed(3)}px,0)`; }
+  function start() {
+    const el = scroller(); if (!el) return;
+    if (el.scrollTop >= el.scrollHeight - el.clientHeight - 2) el.scrollTop = 0;
+    pos = el.scrollTop; last = 0; playing = true; hold = false;
+    s.el.classList.add('lr-playing'); paintCtl(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
+  }
+  function stop() { playing = false; cancelAnimationFrame(raf); body.style.transform = ''; s.el.classList.remove('lr-playing'); paintCtl(); }
+  const toggle = () => (playing ? stop() : start());
+  const setLevel = L => { level = Math.max(1, Math.min(100, Math.round(L))); paintCtl(); clearTimeout(saveT); saveT = setTimeout(() => freeNotes.update(n.id, { scrollLevel: level }), 400); };
+  // ---- controles
   const sizeOut = h('span.tnum', fs + '');
-  const speedOut = h('span.tnum', '—');
-  const step = d => { fs = Math.max(14, Math.min(44, fs + d)); try { localStorage.setItem('tonica.libre.fs', fs); } catch (e) { /* nada */ } sizeOut.textContent = fs; paint(); };
-  const scroller = () => s.el.querySelector('.sheet-body') || body.parentElement;
-  const tick = ts => { const el = scroller(); if (speed && el) { if (last) el.scrollTop += speed * (ts - last) / 1000 * 18; last = ts; raf = requestAnimationFrame(tick); } };
-  const setSpeed = v => { speed = Math.max(0, Math.min(8, v)); speedOut.textContent = speed ? speed + '' : '—'; cancelAnimationFrame(raf); last = 0; if (speed) raf = requestAnimationFrame(tick); playBtn.replaceChildren(ic(speed ? 'pause' : 'play')); };
-  const playBtn = h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Desplazar solo', onclick: () => setSpeed(speed ? 0 : 2) }, ic('play'));
+  const step = d => { const el = scroller(); const ratio = el ? el.scrollTop / Math.max(1, el.scrollHeight) : 0; fs = Math.max(14, Math.min(44, fs + d)); try { localStorage.setItem('tonica.libre.fs', fs); } catch (e) { /* nada */ } sizeOut.textContent = fs; paint(); if (el) { el.scrollTop = ratio * el.scrollHeight; pos = el.scrollTop; } };
+  // botón que repite mientras lo mantienes presionado
+  const repeatBtn = (label, content, fn, cls = '') => {
+    const b = h('button.icon-btn.sm.filled' + cls, { type: 'button', 'aria-label': label }, content);
+    let t1 = 0, t2 = 0;
+    const end = () => { clearTimeout(t1); clearInterval(t2); };
+    b.addEventListener('pointerdown', e => { e.preventDefault(); fn(); t1 = setTimeout(() => { t2 = setInterval(fn, 70); }, 380); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, end));
+    return b;
+  };
+  const lvlOut = h('span.lr-lvl.tnum'), lvlOut2 = h('span.lr-lvl.tnum');
+  const spdSlider = h('input.range.lr-range', { type: 'range', min: 1, max: 100, step: 1, 'aria-label': 'Velocidad', oninput: e => setLevel(+e.target.value) });
+  const playBtn = h('button.btn.filled.lr-play', { type: 'button', onclick: toggle });
+  const pauseBtn = h('button.icon-btn.lr-pp', { type: 'button', 'aria-label': 'Pausar', onclick: toggle }, ic('pause'));
+  const durBtn = h('button.chip.sm', { type: 'button', onclick: durationSheet }, ic('clock'), h('span', n.dur ? mmss(n.dur) : 'Duración'));
+  function paintCtl() {
+    const t = level <= 15 ? 'muy lento' : level <= 35 ? 'lento' : level <= 60 ? 'medio' : level <= 80 ? 'rápido' : 'muy rápido';
+    lvlOut.textContent = level; lvlOut2.textContent = level; spdSlider.value = level; spdSlider.style.setProperty('--p', ((level - 1) / 99 * 100) + '%');
+    spdSlider.title = t; playBtn.replaceChildren(ic(playing ? 'pause' : 'play'), playing ? 'Pausar' : 'Desplazar');
+  }
   const lockBtn = h('button.chip.sm', { type: 'button', onclick: async () => {
     if (lock) { try { await lock.release(); } catch (e) { /* nada */ } lock = null; lockBtn.classList.remove('on'); return; }
     try { lock = await navigator.wakeLock.request('screen'); lockBtn.classList.add('on'); lock.addEventListener('release', () => { lock = null; lockBtn.classList.remove('on'); }); } catch (e) { toast('Tu navegador no permite mantener la pantalla encendida', { icon: 'warn' }); }
@@ -250,10 +297,46 @@ function readMode(n) {
   if (!('wakeLock' in navigator)) lockBtn.hidden = true;
   const wrapBtn = h('button.chip.sm' + (wrapLines ? '.on' : ''), { type: 'button', onclick: () => { wrapLines = !wrapLines; try { localStorage.setItem('tonica.libre.wrap', wrapLines ? '1' : '0'); } catch (e) { /* nada */ } wrapBtn.classList.toggle('on', wrapLines); paint(); } }, ic('lyrics'), 'Ajustar líneas');
   const bar = h('div.lr-bar',
-    h('div.lr-grp', h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Letra más pequeña', onclick: () => step(-2) }, h('b', 'A−')), sizeOut, h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Letra más grande', onclick: () => step(2) }, h('b', 'A+'))),
-    h('div.lr-grp', h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Más lento', onclick: () => setSpeed(speed - 1) }, ic('minus')), playBtn, speedOut, h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Más rápido', onclick: () => setSpeed(speed + 1) }, ic('plus'))),
-    h('div.lr-grp', wrapBtn, lockBtn));
-  const s = sheet({ title: n.title || 'Lectura', size: 'full', onClose: () => { cancelAnimationFrame(raf); if (lock) lock.release().catch(() => {}); } });
-  s.setContent(h('div', bar, body));
-  paint();
+    h('div.lr-row',
+      h('div.lr-grp', h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Letra más pequeña', onclick: () => step(-2) }, h('b', 'A−')), sizeOut, h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': 'Letra más grande', onclick: () => step(2) }, h('b', 'A+'))),
+      playBtn),
+    h('div.lr-row.lr-speed',
+      h('span.lr-lab', 'Velocidad'),
+      repeatBtn('Más lento', ic('minus'), () => setLevel(level - 1)), spdSlider, repeatBtn('Más rápido', ic('plus'), () => setLevel(level + 1)), lvlOut),
+    h('div.lr-row.lr-chipsrow', durBtn, wrapBtn, lockBtn));
+  // control flotante mientras se desplaza: la letra ocupa toda la pantalla
+  const pill = h('div.lr-pill.glass', repeatBtn('Más lento', ic('minus'), () => setLevel(level - 1)), pauseBtn, repeatBtn('Más rápido', ic('plus'), () => setLevel(level + 1)), h('div.lr-pill-l', h('small', 'Velocidad'), lvlOut2));
+  // duración: calcula la velocidad para llegar al final en el tiempo de la canción
+  function durationSheet() {
+    let secs = n.dur || 240;
+    const out = h('div.big-readout.tnum', { style: 'font-size:44px;text-align:center' }, mmss(secs));
+    const st = (d) => { secs = Math.max(20, Math.min(1200, secs + d)); out.textContent = mmss(secs); };
+    const ds = sheet({ title: 'Duración de la canción', size: 'medium' });
+    ds.setContent(h('div.pad.stack', { style: 'padding-bottom:24px' },
+      h('p.small.muted', 'Tónica calcula la velocidad para que el texto llegue al final justo cuando termina la canción.'),
+      out,
+      h('div.btn-row', { style: 'padding:0' }, h('button.btn', { type: 'button', onclick: () => st(-30) }, '−30 s'), h('button.btn', { type: 'button', onclick: () => st(-5) }, '−5 s'), h('button.btn', { type: 'button', onclick: () => st(5) }, '+5 s'), h('button.btn', { type: 'button', onclick: () => st(30) }, '+30 s')),
+      h('button.btn.filled.block', { type: 'button', onclick: () => {
+        const el = scroller(); const dist = el ? Math.max(1, el.scrollHeight - el.clientHeight) : 2000;
+        setLevel(levelFor(dist / secs / (fs / 20)));
+        n.dur = secs; freeNotes.update(n.id, { dur: secs, scrollLevel: level }); durBtn.lastChild.textContent = mmss(secs); ds.close();
+        toast('Velocidad ajustada a ' + mmss(secs), { icon: 'clock' });
+      } }, ic('check'), 'Aplicar')));
+  }
+  const s = sheet({ title: n.title || 'Lectura', size: 'full', className: 'lr-sheet', onClose: () => { stop(); clearTimeout(saveT); if (lock) lock.release().catch(() => {}); } });
+  s.setContent(body);
+  // la barra va fuera de la zona que se desplaza: al ocultarla el texto no salta
+  s.el.insertBefore(bar, s.el.querySelector('.sheet-body'));
+  s.el.appendChild(pill);
+  paint(); paintCtl();
+  // tocar la letra pausa o sigue; arrastrar mueve y luego continúa desde ahí
+  requestAnimationFrame(() => {
+    const el = scroller(); if (!el) return;
+    let sx = 0, sy = 0, moved = false;
+    el.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; moved = false; if (playing) { hold = true; body.style.transform = ''; } });
+    el.addEventListener('pointermove', e => { if (Math.abs(e.clientY - sy) > 8 || Math.abs(e.clientX - sx) > 8) moved = true; });
+    const release = e => { if (!playing) { if (!moved && e && e.target.closest && e.target.closest('.libre-read') && e.type === 'pointerup') { /* tocar en pausa no arranca: usa el botón */ } return; } if (!moved && e && e.type === 'pointerup') { stop(); return; } setTimeout(() => { pos = el.scrollTop; last = 0; hold = false; }, 450); };
+    el.addEventListener('pointerup', release); el.addEventListener('pointercancel', release);
+    el.addEventListener('scroll', () => { if (playing && !hold && Math.abs(el.scrollTop - ours) > 2) pos = el.scrollTop; }, { passive: true });
+  });
 }

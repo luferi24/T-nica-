@@ -1,12 +1,12 @@
 /* Tónica — service worker: funciona sin conexión. */
-const VERSION = 'tonica-v1.5.0';
+const VERSION = 'tonica-v1.6.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/ui.js', 'js/icons.js', 'js/store.js', 'js/theory.js', 'js/instruments.js', 'js/audio.js', 'js/dsp.js', 'js/viz.js', 'js/covers.js',
-  'js/arranger.js', 'js/player.js', 'js/services.js', 'js/pad.js', 'js/backgrounds.js', 'js/chart.js',
+  'js/arranger.js', 'js/player.js', 'js/services.js', 'js/pad.js', 'js/backgrounds.js', 'js/chart.js', 'js/listen.js',
   'js/content/lessons.js', 'js/content/styles.js',
   'js/views/home.js', 'js/views/learn.js', 'js/views/widgets.js', 'js/views/common.js', 'js/views/tune.js', 'js/views/songs.js', 'js/views/ruler.js',
-  'js/views/studio.js', 'js/views/assistant.js', 'js/views/settings.js', 'js/views/pad.js', 'js/views/libre.js',
+  'js/views/studio.js', 'js/views/assistant.js', 'js/views/settings.js', 'js/views/pad.js', 'js/views/libre.js', 'js/views/listen.js',
   'js/workers/analyze.js', 'js/worklets/pitch-shift.js',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];

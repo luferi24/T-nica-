@@ -9,7 +9,7 @@ import { unlock, metronome } from '../audio.js';
 import { fmt, projectFromProgression } from './widgets.js';
 
 const nav = () => window.tonicaNav;
-const EXAMPLES = ['Pad en Re', 'Nueva canción en la zona libre', 'Afinar bajo de 5 cuerdas', 'Escala pentatónica de La menor en guitarra', 'Acorde de Fa sostenido menor séptima', 'Metrónomo a 90 en 6/8', 'Progresión de bachata en Re menor', 'Medir frecuencias de la sala', 'Separar la voz de una canción', 'Traducir la letra', 'Paradiddle en batería', 'Calentamiento de voz', 'Círculo de quintas', 'Modo oscuro', 'Diseño estudio', 'Notación americana', 'Crea un apartado llamado Domingo'];
+const EXAMPLES = ['¿Qué canción suena?', 'Pad en Re', 'Nueva canción en la zona libre', 'Afinar bajo de 5 cuerdas', 'Escala pentatónica de La menor en guitarra', 'Acorde de Fa sostenido menor séptima', 'Metrónomo a 90 en 6/8', 'Progresión de bachata en Re menor', 'Medir frecuencias de la sala', 'Separar la voz de una canción', 'Traducir la letra', 'Paradiddle en batería', 'Calentamiento de voz', 'Círculo de quintas', 'Modo oscuro', 'Diseño estudio', 'Notación americana', 'Crea un apartado llamado Domingo'];
 
 /* ---------- Reconocimiento de notas y acordes en español ---------- */
 const NOTE_RE = /(?:^|\s)(do|re|mi|fa|sol|la|si|[a-g])(\s*(?:#|♯|sostenido|bemol|♭|b(?=\s|$|m|7)))?((?:\s*(?:menor\s+septima|septima\s+mayor|mayor\s+septima|mayor|menor|semidisminuido|disminuido|aumentado|septima|novena|sexta|sus2|sus4|suspendido|add9|maj7|maj9|m7b5|m7|m9|m6|dim7|dim|aug|7|9|6|13|m))*)(?=\s|$|[,.;?!])/g;
@@ -118,6 +118,8 @@ export function interpret(raw) {
     const T = tuning && I.tunings.find(x => x.id === tuning);
     return go('Afinador · ' + I.name, T ? T.name : 'Afinación estándar', 'tune', 'afinar', { modo: 'afinador', inst: id, tuning: T ? tuning : undefined });
   }
+  // Reconocer canción (tipo Shazam)
+  if (has(t, /shazam|reconoc|identific|que cancion (es|suena|esta sonando)|cual es esta cancion|que (esta )?sonando|como se llama (esta|la) cancion/)) return act('Reconocer canción', 'Escucha lo que suena: nombre, tono, tempo y acordes', 'waveform2', () => import('./listen.js').then(m => m.openRecognizer()));
   // Zona libre (cancionero propio)
   if (has(t, /zona libre|seccion libre|mis notas|mis apuntes|apuntes|cancionero|mis letras|libreta|bloc de notas|anotar (una )?cancion|escribir (una )?cancion/)) {
     if (has(t, /nueva|crear|crea|escribir|anotar|agrega/)) return act('Nueva canción en la Zona libre', 'Escribe letra, acordes y tono', 'notebook', async () => { const { freeNotes } = await import('../store.js'); const n = freeNotes.create(); await nav().go('canciones/libre'); nav().push('canciones/libre/' + n.id); });
@@ -267,6 +269,7 @@ async function buildIndex() {
   add('Metrónomo', 'Tempo y compás', 'metronome', 'estudio', { seg: 'metronomo' }, 'bpm click');
   add('Pad', 'Colchón por tonalidad y muestras', 'pad', 'estudio', { seg: 'pad' }, 'ambiente colchon sampler muestras');
   add('Zona libre', 'Tus letras, acordes y tonos', 'notebook', 'canciones/libre', {}, 'cancionero apuntes notas letras acordes libreta');
+  add('Reconocer canción', '¿Qué canción suena?', 'waveform2', 'canciones', {}, 'shazam reconocer identificar escuchar');
   add('Buscador de acordes', 'Por nombre o por notas', 'chords', 'estudio', { seg: 'acordes' });
   add('Canciones', 'Biblioteca y transcripción', 'songs', 'canciones');
   add('Ajustes', 'Apariencia, música, servidor', 'gear', 'ajustes');

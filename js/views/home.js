@@ -21,7 +21,7 @@ const TOOLS = [
   { word: 'Grooves', sub: 'Ritmos de batería', icon: 'drums', g: 'linear-gradient(135deg,#FF9500,#FFCC00)', route: 'aprender/drums/grooves', params: {} },
   { word: 'Voz', sub: 'Rango y afinación', icon: 'voice', g: 'linear-gradient(135deg,#EC4899,#A855F7)', route: 'aprender/voice/rango', params: {} },
   { word: 'Zona libre', sub: 'Tus letras y acordes', icon: 'notebook', g: 'linear-gradient(135deg,#FF9500,#FF2D55)', route: 'canciones/libre', params: {} },
-  { word: 'Proyec­tos', sub: 'Progresiones propias', icon: 'studio', g: 'linear-gradient(135deg,#0EA5E9,#6366F1)', route: 'estudio', params: { seg: 'proyectos' } },
+  { word: 'Reconocer', sub: '¿Qué canción suena?', icon: 'waveform2', g: 'linear-gradient(135deg,#0EA5E9,#6366F1)', action: () => import('./listen.js').then(m => m.openRecognizer()) },
   { word: 'Círculo', sub: 'De quintas', icon: 'target', g: 'linear-gradient(135deg,#10B981,#14B8A6)', route: 'aprender/teoria/circulo', params: {} },
 ];
 
@@ -50,7 +50,7 @@ export function homePage(params, nav) {
         h('div.flex.mt-8', { style: 'gap:12px' }, h('span.pill-badge.orange', ic('flame'), streak + (streak === 1 ? ' día' : ' días')), h('span.pill-badge', ic('clock'), progress.minutesToday() + ' min hoy'), h('span.pill-badge', ic('checkCircle'), done + '/' + ids.length))),
       ring(done / ids.length * 100)))));
     // Herramientas
-    parts.push(section('Herramientas', h('div.tool-grid', TOOLS.map(t => h('button.tool', { type: 'button', style: `--tg:${t.g};--tc:${t.g.match(/#\w{6}/)[0]}`, onclick: () => { unlock(); nav.go(t.route, t.params); } },
+    parts.push(section('Herramientas', h('div.tool-grid', TOOLS.map(t => h('button.tool', { type: 'button', style: `--tg:${t.g};--tc:${t.g.match(/#\w{6}/)[0]}`, onclick: () => { unlock(); t.action ? t.action() : nav.go(t.route, t.params); } },
       h('span.tool-ic', ic(t.icon)), h('span.tool-word', t.word), h('span.tool-sub', t.sub))))));
     // Continuar
     if (recents.length) parts.push(section('Continuar', h('div.carousel.s', recents.map(r => h('button.tile', { type: 'button', onclick: () => nav.go(r.route, r.params || {}) },

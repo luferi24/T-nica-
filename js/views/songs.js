@@ -22,7 +22,9 @@ export function libraryPage(params, nav) {
   const search = h('div.search-field', ic('search'), h('input', { type: 'search', placeholder: 'Buscar en tus canciones', oninput: e => { q = e.target.value.toLowerCase(); render(); } }));
   sc.body.append(
     h('div.btn-row', h('button.btn.filled', { type: 'button', onclick: importFlow }, ic('upload'), 'Subir audio'), h('button.btn.tinted', { type: 'button', onclick: () => linkSheet() }, ic('link'), 'Pegar enlace')),
-    h('div.list.mt-12', row({ icon: 'notebook', badge: true, iconColor: '#FF9500', title: 'Zona libre', subtitle: 'Tus letras, acordes y tonos, escritos por ti', onClick: () => nav.push('canciones/libre') })),
+    h('div.list.mt-12',
+      row({ icon: 'waveform2', badge: true, iconColor: '#007AFF', title: 'Reconocer canción', subtitle: 'Escucha lo que suena: nombre, tono, tempo y acordes', onClick: () => import('./listen.js').then(m => m.openRecognizer()) }),
+      row({ icon: 'notebook', badge: true, iconColor: '#FF9500', title: 'Zona libre', subtitle: 'Tus letras, acordes y tonos, escritos por ti', onClick: () => nav.push('canciones/libre') })),
     h('div.pad.mt-12', search),
     listEl,
   );
