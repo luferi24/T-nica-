@@ -438,7 +438,7 @@ function parseHash() {
   if (qs) qs.split('&').forEach(kv => { const [k, v] = kv.split('='); if (k) params[k] = decodeURIComponent(v || ''); });
   return { path, params };
 }
-const APP_V = '1.4.0'; // también en css/app.css (--app-v) y sw.js
+const APP_V = '1.5.0'; // también en css/app.css (--app-v) y sw.js
 function selfHeal() {
   // si la hoja de estilos no es de esta versión (caché vieja), se vacía la caché y se recarga una sola vez
   if (location.protocol !== 'https:' || !('caches' in window)) return false;
