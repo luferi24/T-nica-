@@ -119,7 +119,7 @@ export function interpret(raw) {
     return go('Afinador · ' + I.name, T ? T.name : 'Afinación estándar', 'tune', 'afinar', { modo: 'afinador', inst: id, tuning: T ? tuning : undefined });
   }
   // Reconocer canción (tipo Shazam)
-  if (has(t, /shazam|reconoc|identific|que cancion (es|suena|esta sonando)|cual es esta cancion|que (esta )?sonando|como se llama (esta|la) cancion/)) return act('Reconocer canción', 'Escucha lo que suena: nombre, tono, tempo y acordes', 'waveform2', () => import('./listen.js').then(m => m.openRecognizer()));
+  if (has(t, /shazam|reconoc|identific|que cancion (es|suena|esta sonando)|cual es esta cancion|que (esta )?sonando|como se llama (esta|la) cancion/)) return act('Reconocer canción', 'Escucha lo que suena: nombre, tono, tempo y acordes', 'waveform2', () => { unlock(); return import('./listen.js').then(m => m.openRecognizer()); });
   // Zona libre (cancionero propio)
   if (has(t, /zona libre|seccion libre|mis notas|mis apuntes|apuntes|cancionero|mis letras|libreta|bloc de notas|anotar (una )?cancion|escribir (una )?cancion/)) {
     if (has(t, /nueva|crear|crea|escribir|anotar|agrega/)) return act('Nueva canción en la Zona libre', 'Escribe letra, acordes y tono', 'notebook', async () => { const { freeNotes } = await import('../store.js'); const n = freeNotes.create(); await nav().go('canciones/libre'); nav().push('canciones/libre/' + n.id); });

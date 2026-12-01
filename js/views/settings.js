@@ -93,8 +93,15 @@ export function openSettings(section) {
         h('div.group-f', 'Tu servidor usa Demucs (IA de separación) y Argos Translate. Puedes crearlo gratis en Hugging Face. Tus canciones solo se envían a tu servidor.')),
       h('div.group-wrap', { id: 'recognize' }, h('div.group-h', 'Reconocer canciones'), h('div.group', { style: 'padding:14px' },
         h('input.field', { type: 'password', placeholder: 'Clave de AudD (api_token)', value: settings.get('auddToken'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', onchange: e => { settings.set('auddToken', e.target.value.trim()); toast(e.target.value.trim() ? 'Clave guardada' : 'Clave borrada', { icon: 'checkCircle' }); } }),
-        h('div.flex.between.mt-12', h('a.btn.plain.sm', { href: 'https://dashboard.audd.io/', target: '_blank', rel: 'noopener' }, ic('link'), 'Obtener una clave'), h('button.btn.plain.sm', { type: 'button', onclick: () => import('./listen.js').then(m => m.openRecognizer()) }, ic('waveform2'), 'Probar'))),
-        h('div.group-f', 'El tono, el tempo y los acordes se calculan en tu teléfono, sin clave. Para saber el nombre de la canción se usa AudD, un catálogo de reconocimiento musical (tiene prueba gratuita; revisa sus planes). Solo se envía el fragmento de 10 segundos. Si tu servidor tiene AUDD_TOKEN, no hace falta poner la clave aquí.')),
+        h('div.flex.between.mt-12', h('a.btn.plain.sm', { href: 'https://dashboard.audd.io/', target: '_blank', rel: 'noopener' }, ic('link'), 'Obtener clave de AudD'), h('button.btn.plain.sm', { type: 'button', onclick: () => { import('../audio.js').then(a => a.unlock()); import('./listen.js').then(m => m.openRecognizer()); } }, ic('waveform2'), 'Probar')),
+        h('details.acr-box.mt-12', h('summary', 'Segundo servicio: ACRCloud (opcional)'),
+          h('div.small.muted', { style: 'margin:8px 0;line-height:1.4' }, 'Si lo configuras, Tónica pregunta a los dos a la vez y usa el que responda primero: encuentra más canciones. Copia los datos de tu proyecto de reconocimiento de ACRCloud.'),
+          h('div.stack',
+            h('input.field', { placeholder: 'Host (ej. identify-us-west-2.acrcloud.com)', value: settings.get('acrHost'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', onchange: e => settings.set('acrHost', e.target.value.trim()) }),
+            h('input.field', { placeholder: 'Access key', value: settings.get('acrKey'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', onchange: e => settings.set('acrKey', e.target.value.trim()) }),
+            h('input.field', { type: 'password', placeholder: 'Access secret', value: settings.get('acrSecret'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', onchange: e => settings.set('acrSecret', e.target.value.trim()) })),
+          h('a.btn.plain.sm.mt-8', { href: 'https://console.acrcloud.com/', target: '_blank', rel: 'noopener' }, ic('link'), 'Obtener datos de ACRCloud'))),
+        h('div.group-f', 'Funciona como Shazam: escucha y responde en cuanto encuentra la canción (normalmente 3 a 7 segundos), con letra en vivo cuando hay letra sincronizada. El tono, el tempo y los acordes se calculan en tu teléfono, sin clave. Para el nombre de la canción hace falta un catálogo: AudD y/o ACRCloud (tienen prueba gratuita; revisa sus planes). Solo se envían fragmentos cortos. Si tu servidor tiene AUDD_TOKEN, no hace falta poner la clave aquí.')),
       group([
         h('div', { style: 'padding:10px 0 12px' }, h('div.small.muted', { style: 'padding:0 16px 8px' }, 'Traducir letras a'), chips(Object.entries(LANGS).map(([k, v]) => ({ value: k, label: v })), settings.get('transLang'), v => settings.set('transLang', v))),
         h('div', { style: 'padding:0 14px 12px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Servicio de traducción'), segmented([{ value: 'auto', label: 'Automático' }, { value: 'server', label: 'Solo servidor' }, { value: 'online', label: 'Solo en línea' }], settings.get('transMode'), v => settings.set('transMode', v), 'flush')),
@@ -110,7 +117,7 @@ export function openSettings(section) {
         row({ icon: 'info', badge: true, iconColor: '#8E8E93', title: 'Acerca de Tónica', value: 'v1.0', onClick: about }),
       ]),
     ));
-    if (section === 'server') setTimeout(() => { const el = s.body.querySelector('#server'); el && el.scrollIntoView({ block: 'start' }); section = null; }, 350);
+    if (section) setTimeout(() => { const el = s.body.querySelector('#' + section); el && el.scrollIntoView({ block: 'start' }); section = null; }, 350);
   };
   render();
   const off = bus.on('settings', ch => { if ('mode' in ch || 'theme' in ch || 'accent' in ch) setTimeout(render, 40); });

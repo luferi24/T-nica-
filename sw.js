@@ -1,5 +1,5 @@
 /* Tónica — service worker: funciona sin conexión. */
-const VERSION = 'tonica-v1.6.0';
+const VERSION = 'tonica-v1.7.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/ui.js', 'js/icons.js', 'js/store.js', 'js/theory.js', 'js/instruments.js', 'js/audio.js', 'js/dsp.js', 'js/viz.js', 'js/covers.js',
