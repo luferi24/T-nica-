@@ -294,7 +294,7 @@ function buildSidebar() {
     h('button.sb-item', { onclick: () => nav.go('estudio', { seg: 'metronomo' }) }, ic('metronome'), 'Metrónomo'),
     h('button.sb-item', { onclick: () => nav.go('estudio', { seg: 'pad' }) }, ic('pad'), 'Pad'),
     h('button.sb-item', { onclick: () => nav.go('canciones/libre') }, ic('notebook'), 'Zona libre'),
-    h('button.sb-item', { onclick: () => import('./views/listen.js').then(m => m.openRecognizer()) }, ic('waveform2'), 'Reconocer canción'),
+    h('button.sb-item', { onclick: () => { unlock(); import('./views/listen.js').then(m => m.openRecognizer()); } }, ic('waveform2'), 'Reconocer canción'),
     h('button.sb-item', { onclick: () => nav.go('estudio', { seg: 'acordes' }) }, ic('chords'), 'Acordes'),
     h('div.sb-h', 'Tónica'),
     h('button.sb-item', { onclick: () => openAssistant() }, ic('sparkles'), 'Asistente'),
@@ -439,7 +439,7 @@ function parseHash() {
   if (qs) qs.split('&').forEach(kv => { const [k, v] = kv.split('='); if (k) params[k] = decodeURIComponent(v || ''); });
   return { path, params };
 }
-const APP_V = '1.6.0'; // también en css/app.css (--app-v) y sw.js
+const APP_V = '1.7.0'; // también en css/app.css (--app-v) y sw.js
 function selfHeal() {
   // si la hoja de estilos no es de esta versión (caché vieja), se vacía la caché y se recarga una sola vez
   if (location.protocol !== 'https:' || !('caches' in window)) return false;

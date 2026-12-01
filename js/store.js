@@ -30,6 +30,7 @@ export const DEFAULTS = {
   serverUrl: '',
   serverToken: '',
   auddToken: '',           // clave del servicio de reconocimiento (AudD)
+  acrHost: '', acrKey: '', acrSecret: '', // ACRCloud (opcional, segundo servicio)
   stemModel: 'htdemucs_6s', // htdemucs (4 pistas) | htdemucs_6s (6 pistas)
   transLang: 'es',
   transMode: 'auto',       // auto (servidor → en línea) | server | online
