@@ -49,13 +49,13 @@ export function openSettings(section) {
       h('button.swatch.auto' + (!acc ? '.on' : ''), { type: 'button', 'aria-label': 'Color del diseño', onclick: () => { settings.set('accent', ''); render(); } }),
       ...ACCENTS.map(c => h('button.swatch' + (acc === c ? '.on' : ''), { type: 'button', 'aria-label': 'Color ' + c, style: `background:${c}`, onclick: () => { settings.set('accent', c); render(); } })),
       h('label.swatch' + (acc && !ACCENTS.includes(acc) ? '.on' : ''), { style: `background:${acc && !ACCENTS.includes(acc) ? acc : 'conic-gradient(#fff,#888,#fff)'}`, 'aria-label': 'Color personalizado' }, h('input', { type: 'color', value: acc || '#FA2D48', oninput: e => settings.set('accent', e.target.value), onchange: render })));
-    const serverStatus = h('div.small.muted', settings.get('serverUrl') ? '' : 'Sin servidor: la separación usa el modo aproximado y la traducción usa el servicio en línea.');
+    const serverStatus = h('div.small.muted', settings.get('serverUrl') ? '' : 'Sin servidor: la traducción usa el servicio en línea gratuito.');
     const urlIn = h('input.field', { type: 'url', placeholder: 'https://usuario-tonica.hf.space', value: settings.get('serverUrl'), autocapitalize: 'off', autocorrect: 'off', onchange: e => settings.set('serverUrl', e.target.value.trim().replace(/\/$/, '')) });
     const tokIn = h('input.field', { type: 'password', placeholder: 'Clave de acceso (opcional)', value: settings.get('serverToken'), autocomplete: 'off', onchange: e => settings.set('serverToken', e.target.value.trim()) });
     const testBtn = h('button.btn.tinted.sm', { type: 'button', onclick: async () => {
       settings.set('serverUrl', urlIn.value.trim().replace(/\/$/, '')); settings.set('serverToken', tokIn.value.trim());
       serverStatus.textContent = 'Conectando… (si el servidor estaba dormido puede tardar 1 minuto)';
-      try { const d = await serverInfo(); serverStatus.innerHTML = ''; serverStatus.append(h('span', { style: 'color:var(--green);font-weight:600' }, '● Conectado'), ` · Separación: ${d.separation ? 'sí' : 'no'} · Traducción: ${d.translate ? 'sí' : 'no'}${d.demo ? ' · modo demostración' : ''}`); }
+      try { const d = await serverInfo(); serverStatus.innerHTML = ''; serverStatus.append(h('span', { style: 'color:var(--green);font-weight:600' }, '● Conectado'), ` · Traducción: ${d.translate ? 'sí' : 'no'}${d.demo ? ' · modo demostración' : ''}`); }
       catch (e) { serverStatus.innerHTML = ''; serverStatus.append(h('span', { style: 'color:var(--red);font-weight:600' }, '● Sin conexión'), ' · ' + e.message); }
     } }, ic('refresh'), 'Probar conexión');
 
@@ -87,21 +87,9 @@ export function openSettings(section) {
       group([
         row({ icon: 'sparkles', badge: true, iconColor: '#AF52DE', title: 'Asistente', subtitle: 'Te lleva a lo que pidas', chevron: false, trailing: h('label.switch', h('input', { type: 'checkbox', checked: settings.get('assistant'), onchange: e => settings.set('assistant', e.target.checked) }), h('span.sw-track'), h('span.sw-knob')) }),
       ], { header: 'Asistente', footer: 'Funciona sin internet y sin cuentas: escribe o dicta lo que buscas («afinar bajo de 5 cuerdas», «metrónomo a 90») y te lleva ahí. Desactivado, el botón redondo queda como buscador.' }),
-      h('div.group-wrap', { id: 'server' }, h('div.group-h', 'Servidor de separación y traducción'), h('div.group', { style: 'padding:14px' },
-        h('div.stack', urlIn, tokIn), h('div.flex.between.mt-12', testBtn, h('button.btn.plain.sm', { type: 'button', onclick: serverGuide }, ic('book'), 'Guía paso a paso')), h('div.mt-8', serverStatus),
-        h('div.small.muted.mt-16', { style: 'margin-bottom:8px' }, 'Separar en'), segmented([{ value: 'htdemucs', label: '4 pistas (más precisa)' }, { value: 'htdemucs_6s', label: '6 pistas (+ guitarra y teclado)' }], settings.get('stemModel'), v => settings.set('stemModel', v), 'flush')),
-        h('div.group-f', 'Tu servidor usa Demucs (IA de separación) y Argos Translate. Puedes crearlo gratis en Hugging Face. Tus canciones solo se envían a tu servidor.')),
-      h('div.group-wrap', { id: 'recognize' }, h('div.group-h', 'Reconocer canciones'), h('div.group', { style: 'padding:14px' },
-        h('input.field', { type: 'password', placeholder: 'Clave de AudD (api_token)', value: settings.get('auddToken'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', onchange: e => { settings.set('auddToken', e.target.value.trim()); toast(e.target.value.trim() ? 'Clave guardada' : 'Clave borrada', { icon: 'checkCircle' }); } }),
-        h('div.flex.between.mt-12', h('a.btn.plain.sm', { href: 'https://dashboard.audd.io/', target: '_blank', rel: 'noopener' }, ic('link'), 'Obtener clave de AudD'), h('button.btn.plain.sm', { type: 'button', onclick: () => { import('../audio.js').then(a => a.unlock()); import('./listen.js').then(m => m.openRecognizer()); } }, ic('waveform2'), 'Probar')),
-        h('details.acr-box.mt-12', h('summary', 'Segundo servicio: ACRCloud (opcional)'),
-          h('div.small.muted', { style: 'margin:8px 0;line-height:1.4' }, 'Si lo configuras, Tónica pregunta a los dos a la vez y usa el que responda primero: encuentra más canciones. Copia los datos de tu proyecto de reconocimiento de ACRCloud.'),
-          h('div.stack',
-            h('input.field', { placeholder: 'Host (ej. identify-us-west-2.acrcloud.com)', value: settings.get('acrHost'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', onchange: e => settings.set('acrHost', e.target.value.trim()) }),
-            h('input.field', { placeholder: 'Access key', value: settings.get('acrKey'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', onchange: e => settings.set('acrKey', e.target.value.trim()) }),
-            h('input.field', { type: 'password', placeholder: 'Access secret', value: settings.get('acrSecret'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', onchange: e => settings.set('acrSecret', e.target.value.trim()) })),
-          h('a.btn.plain.sm.mt-8', { href: 'https://console.acrcloud.com/', target: '_blank', rel: 'noopener' }, ic('link'), 'Obtener datos de ACRCloud'))),
-        h('div.group-f', 'Funciona como Shazam: escucha y responde en cuanto encuentra la canción (normalmente 3 a 7 segundos), con letra en vivo cuando hay letra sincronizada. El tono, el tempo y los acordes se calculan en tu teléfono, sin clave. Para el nombre de la canción hace falta un catálogo: AudD y/o ACRCloud (tienen prueba gratuita; revisa sus planes). Solo se envían fragmentos cortos. Si tu servidor tiene AUDD_TOKEN, no hace falta poner la clave aquí.')),
+      h('div.group-wrap', { id: 'server' }, h('div.group-h', 'Servidor de traducción (opcional)'), h('div.group', { style: 'padding:14px' },
+        h('div.stack', urlIn, tokIn), h('div.flex.between.mt-12', testBtn, h('button.btn.plain.sm', { type: 'button', onclick: serverGuide }, ic('book'), 'Guía paso a paso')), h('div.mt-8', serverStatus),),
+        h('div.group-f', 'Traduce letras con Argos Translate (libre). Puedes crearlo gratis en Hugging Face. Sin servidor, Tónica usa el servicio en línea.')),
       group([
         h('div', { style: 'padding:10px 0 12px' }, h('div.small.muted', { style: 'padding:0 16px 8px' }, 'Traducir letras a'), chips(Object.entries(LANGS).map(([k, v]) => ({ value: k, label: v })), settings.get('transLang'), v => settings.set('transLang', v))),
         h('div', { style: 'padding:0 14px 12px' }, h('div.small.muted', { style: 'margin-bottom:8px' }, 'Servicio de traducción'), segmented([{ value: 'auto', label: 'Automático' }, { value: 'server', label: 'Solo servidor' }, { value: 'online', label: 'Solo en línea' }], settings.get('transMode'), v => settings.set('transMode', v), 'flush')),
@@ -134,15 +122,15 @@ function refSheet(onDone) {
 
 function serverGuide() {
   sheet({ title: 'Crea tu servidor gratis', size: 'large', content: h('div.pad.stack', { style: 'padding-bottom:30px' },
-    h('p.prose', { html: 'Tu servidor separa las pistas con <b>Demucs</b> (la misma familia de modelos que usan apps profesionales) y traduce con <b>Argos Translate</b>. Ambos son libres y gratuitos.' }),
+    h('p.prose', { html: 'Tu servidor traduce las letras con <b>Argos Translate</b>, libre y gratuito. Es opcional: sin servidor, Tónica traduce con un servicio en línea.' }),
     h('ol', { style: 'padding-left:22px;line-height:1.55;margin:0' },
       h('li', { html: 'Crea una cuenta gratuita en <b>huggingface.co</b>.' }),
       h('li', { html: 'Ve a <b>Spaces › Create new Space</b>. Ponle un nombre (por ejemplo <i>tonica</i>), elige <b>Docker</b> como SDK y el hardware gratuito <b>CPU basic</b>.' }),
       h('li', { html: 'Sube los archivos de la carpeta <b>server/</b> de este proyecto (<i>app.py</i>, <i>requirements.txt</i>, <i>Dockerfile</i> y <i>README.md</i>). También puedes conectar el repositorio de GitHub.' }),
       h('li', { html: 'Opcional pero recomendado: en <b>Settings › Variables and secrets</b> del Space crea un secreto <b>TONICA_TOKEN</b> con una clave. Escribe esa misma clave aquí en «Clave de acceso».' }),
-      h('li', { html: 'Espera a que el Space diga <b>Running</b> (la primera vez tarda unos minutos porque descarga los modelos).' }),
+      h('li', { html: 'Espera a que el Space diga <b>Running</b> (la primera vez tarda unos minutos porque descarga los idiomas).' }),
       h('li', { html: 'Copia la dirección del Space: <b>https://TU-USUARIO-tonica.hf.space</b>, pégala en Ajustes › Servidor y toca <b>Probar conexión</b>.' })),
-    tip('En el plan gratuito una canción de 4 minutos tarda varios minutos en separarse. El Space se duerme si no se usa en 48 h; al despertar tarda un poco más.'),
+    tip('El Space se duerme si no se usa en 48 h; al despertar tarda un poco más.'),
     tip('¿Prefieres tu computador? En <i>server/README.md</i> están los pasos para correrlo localmente y exponerlo con https usando Cloudflare Tunnel (el iPhone exige https).', { icon: 'info' }),
   ) });
 }
@@ -159,8 +147,8 @@ function about() {
   sheet({ title: 'Acerca de Tónica', size: 'medium', content: h('div.pad.stack', { style: 'padding-bottom:24px' },
     h('div', { style: 'width:96px;margin:0 auto' }, cover({ kind: 'studio', title: 'Tónica', variant: 'type' })),
     h('p.center.semibold', 'Tónica 1.0'),
-    h('p.small.muted.center', 'Aprende, afina, transcribe, separa y crea música.'),
-    h('p.small.muted', { html: 'Letras: <b>LRCLIB</b> (base pública). Traducción en línea: <b>MyMemory</b>. Separación: <b>Demucs</b> (Meta, licencia MIT) en tu servidor. Traducción en servidor: <b>Argos Translate</b> (MIT). Todo lo demás —afinador, RTA, análisis de acordes, tono y tempo, síntesis de instrumentos— funciona en tu dispositivo.' })) });
+    h('p.small.muted.center', 'Aprende, afina, transcribe y crea música.'),
+    h('p.small.muted', { html: 'Letras: <b>LRCLIB</b> (base pública). Traducción en línea: <b>MyMemory</b>. Traducción en servidor: <b>Argos Translate</b> (MIT). Todo lo demás —afinador, RTA, análisis de acordes, tono y tempo, síntesis de instrumentos— funciona en tu dispositivo.' })) });
 }
 
 /* ---------- Bienvenida ---------- */
@@ -168,7 +156,7 @@ export function openOnboarding() {
   let inst = settings.get('mainInst'), notation = settings.get('notation'), mode = settings.get('mode');
   const s = sheet({ title: 'Bienvenido a Tónica', size: 'large', dismissable: false, left: h('span.ph') });
   const draw = () => s.setContent(h('div', { style: 'padding-bottom:30px' },
-    h('p.center.muted', { style: 'padding:0 28px 6px;line-height:1.4' }, 'Aprende a tocar, afina tu instrumento, transcribe y separa canciones, y crea tus propias progresiones.'),
+    h('p.center.muted', { style: 'padding:0 28px 6px;line-height:1.4' }, 'Aprende a tocar, afina tu instrumento, transcribe canciones y crea tus propias progresiones.'),
     h('div.group-h', { style: 'padding:16px 30px 8px' }, '¿Qué quieres aprender primero?'),
     h('div.carousel.s', INSTRUMENT_ORDER.map(id => h('button.tile', { type: 'button', style: inst === id ? 'outline:3px solid var(--accent);outline-offset:3px;border-radius:10px' : '', onclick: () => { inst = id; draw(); } }, cover({ kind: INSTRUMENTS[id].kind, title: INSTRUMENTS[id].name, variant: 'type' }), h('div.tile-t', INSTRUMENTS[id].name)))),
     h('div.group-h', { style: 'padding:18px 30px 8px' }, '¿Cómo nombras las notas?'),

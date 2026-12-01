@@ -1,4 +1,4 @@
-// Servicios en línea: datos de enlaces, letras (LRCLIB), traducción y servidor de separación/traducción.
+// Servicios en línea: datos de enlaces, letras (LRCLIB), traducción (en línea o con tu servidor).
 import { settings } from './store.js';
 
 /* ---------- Enlaces ---------- */
@@ -145,32 +145,6 @@ export async function translateLines(lines, target, onProgress) {
   return { lines: r, via: 'MyMemory', source };
 }
 
-/* ---------- Separación de pistas (servidor propio con Demucs) ---------- */
-export function uploadForSeparation(blob, filename, model, onProgress) {
-  return new Promise((resolve, reject) => {
-    const url = settings.get('serverUrl').replace(/\/$/, '') + '/separate';
-    const fd = new FormData(); fd.append('file', blob, filename || 'cancion.mp3'); fd.append('model', model);
-    const x = new XMLHttpRequest();
-    x.open('POST', url);
-    const tok = settings.get('serverToken'); if (tok) x.setRequestHeader('X-Tonica-Token', tok);
-    x.upload.onprogress = e => { if (e.lengthComputable) onProgress && onProgress(e.loaded / e.total); };
-    x.onload = () => { try { const d = JSON.parse(x.responseText); if (x.status >= 200 && x.status < 300 && d.job_id) resolve(d); else reject(new Error(d.detail || 'Error ' + x.status)); } catch (e) { reject(new Error('Respuesta inválida (' + x.status + ')')); } };
-    x.onerror = () => reject(new Error('No se pudo conectar con el servidor. ¿Está encendido?'));
-    x.timeout = 10 * 60 * 1000; x.ontimeout = () => reject(new Error('La subida tardó demasiado'));
-    x.send(fd);
-  });
-}
-export async function jobStatus(job) {
-  return getJSON(settings.get('serverUrl').replace(/\/$/, '') + '/jobs/' + job, { headers: authHeaders(), timeout: 15000 });
-}
-export async function downloadStem(job, name) {
-  const r = await fetch(settings.get('serverUrl').replace(/\/$/, '') + `/jobs/${job}/stems/${name}`, { headers: authHeaders() });
-  if (!r.ok) throw new Error('No se pudo descargar la pista ' + name);
-  return r.blob();
-}
-export async function deleteJob(job) {
-  try { await fetch(settings.get('serverUrl').replace(/\/$/, '') + '/jobs/' + job, { method: 'DELETE', headers: authHeaders() }); } catch (e) { /* no importa */ }
-}
 
 /* ---------- Etiquetas ID3 (título, artista y portada de MP3) ---------- */
 export async function readTags(file) {

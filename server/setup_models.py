@@ -1,11 +1,5 @@
-"""Descarga los modelos durante la construcción para que el servidor arranque rápido."""
+"""Descarga los idiomas de traducción durante la construcción para que el servidor arranque rápido."""
 import sys
-
-from demucs.pretrained import get_model
-
-for name in ("htdemucs", "htdemucs_6s"):
-    print("Descargando modelo de separación", name, flush=True)
-    get_model(name)
 
 pairs = (sys.argv[1] if len(sys.argv) > 1 else "en:es es:en").split()
 try:

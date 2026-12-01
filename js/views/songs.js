@@ -1,13 +1,13 @@
-// Canciones: biblioteca, importar (archivo o enlace), análisis, separación, letras, traducción y reproductor tipo Moises.
+// Canciones: biblioteca, importar (archivo o enlace), análisis, letras, traducción y reproductor.
 import { h, ic, sheet, actionSheet, alertDialog, confirmDialog, promptDialog, toast, row, segmented, chips, slider, emptyState, tip, fmtTime, saveFile, copyText, pickFile, clamp, $, uid, closeAllSheets } from '../ui.js';
 import { scaffold } from '../app.js';
 import { settings, bus, songsDB, blobs } from '../store.js';
-import { player, STEM_INFO, songThumb, exportMix } from '../player.js';
+import { player, songThumb, exportMix } from '../player.js';
 import { engine, unlock, playChord, playNote } from '../audio.js';
 import { parseChord, chordName, transposeChord, keyName, noteName, CHORD_TYPES, CHORD_BY_ID, diatonic, capoSuggestions, tempoName, chordMidis, midiName, keyFromChords, prefersFlats } from '../theory.js';
 import { guitarVoicings, ukeVoicings, voicingMidis, FRETTED, UKE_TUNINGS } from '../instruments.js';
 import { chordDiagram, keyboard } from '../viz.js';
-import { parseLink, linkMetadata, searchLyrics, parseLRC, toLRC, translateLines, LANGS, detectLang, uploadForSeparation, jobStatus, downloadStem, deleteJob, readTags, blobToDataURL } from '../services.js';
+import { parseLink, linkMetadata, searchLyrics, parseLRC, toLRC, translateLines, LANGS, detectLang, readTags, blobToDataURL } from '../services.js';
 import { ruler } from './ruler.js';
 import { addToCollection } from './common.js';
 
@@ -23,7 +23,6 @@ export function libraryPage(params, nav) {
   sc.body.append(
     h('div.btn-row', h('button.btn.filled', { type: 'button', onclick: importFlow }, ic('upload'), 'Subir audio'), h('button.btn.tinted', { type: 'button', onclick: () => linkSheet() }, ic('link'), 'Pegar enlace')),
     h('div.list.mt-12',
-      row({ icon: 'waveform2', badge: true, iconColor: '#007AFF', title: 'Reconocer canción', subtitle: 'Escucha lo que suena: nombre, tono, tempo y acordes', onClick: () => { unlock(); import('./listen.js').then(m => m.openRecognizer()); } }),
       row({ icon: 'notebook', badge: true, iconColor: '#FF9500', title: 'Zona libre', subtitle: 'Tus letras, acordes y tonos, escritos por ti', onClick: () => nav.push('canciones/libre') })),
     h('div.pad.mt-12', search),
     listEl,
@@ -33,15 +32,15 @@ export function libraryPage(params, nav) {
     const list = all.filter(s => !q || (s.title + ' ' + (s.artist || '')).toLowerCase().includes(q));
     if (!all.length) {
       listEl.replaceChildren(
-        emptyState({ icon: 'songs', title: 'Tu biblioteca está vacía', text: 'Sube un archivo de audio para detectar acordes, tono y tempo, separar la voz de los instrumentos y descargar las pistas. O pega un enlace para traer la letra y traducirla.' }),
-        h('div.pad.stack', tip('<b>Subir audio</b>: MP3, M4A, WAV o FLAC desde Archivos. Se analiza en tu teléfono.'), tip('<b>Pegar enlace</b>: YouTube, Spotify, SoundCloud o Apple Music. Tónica busca la letra sincronizada y puedes transcribir los acordes mientras ves el video.'), tip('<b>Separar pistas</b> usa tu servidor con IA (Ajustes › Servidor). Sin servidor tienes un modo aproximado.')));
+        emptyState({ icon: 'songs', title: 'Tu biblioteca está vacía', text: 'Sube un archivo de audio para detectar acordes, tono y tempo y practicar con él a otra velocidad o en otro tono. O pega un enlace para traer la letra y traducirla.' }),
+        h('div.pad.stack', tip('<b>Subir audio</b>: MP3, M4A, WAV o FLAC desde Archivos. Se analiza en tu teléfono.'), tip('<b>Pegar enlace</b>: YouTube, Spotify, SoundCloud o Apple Music. Tónica busca la letra sincronizada y puedes transcribir los acordes mientras ves el video.')));
       return;
     }
     listEl.replaceChildren(h('div.list.mt-12', list.map(s => songRow(s))));
   }
   function songRow(s) {
     const a = s.analysis;
-    const meta = [a && a.keyName, a && a.bpm ? Math.round(a.bpm) + ' BPM' : null, s.stems && s.stems.status === 'done' ? 'Separada' : null, s.source && s.source.type === 'link' ? (s.source.provider === 'youtube' ? 'YouTube' : 'Enlace') : null, s.lyrics ? 'Letra' : null].filter(Boolean).join(' · ');
+    const meta = [a && a.keyName, a && a.bpm ? Math.round(a.bpm) + ' BPM' : null, s.source && s.source.type === 'link' ? (s.source.provider === 'youtube' ? 'YouTube' : 'Enlace') : null, s.lyrics ? 'Letra' : null].filter(Boolean).join(' · ');
     const thumb = h('div', { style: 'width:52px;height:52px;flex:none' }, songThumb(s));
     thumb.firstChild.style.borderRadius = '8px';
     const r = h('button.row', { type: 'button', style: '--row-inset:66px', onclick: () => openPlayer(s.id) }, thumb,
@@ -66,7 +65,7 @@ function songMenu(s) {
     { label: 'Abrir', icon: 'play', onClick: () => openPlayer(s.id) },
     { label: 'Cambiar título y artista', icon: 'pencil', onClick: () => editInfo(s) },
     { label: 'Agregar a un apartado', icon: 'folderPlus', onClick: () => addToCollection({ title: s.title, subtitle: s.artist || 'Canción', route: 'canciones', params: { abrir: s.id }, kind: 'song' }) },
-    { label: 'Eliminar', icon: 'trash', destructive: true, onClick: async () => { if (await confirmDialog('¿Eliminar canción?', 'Se borran el audio, las pistas y la letra de este dispositivo.', 'Eliminar', true)) { if (player.song && player.song.id === s.id) player.unload(); await songsDB.del(s.id); toast('Canción eliminada'); } } },
+    { label: 'Eliminar', icon: 'trash', destructive: true, onClick: async () => { if (await confirmDialog('¿Eliminar canción?', 'Se borran el audio y la letra de este dispositivo.', 'Eliminar', true)) { if (player.song && player.song.id === s.id) player.unload(); await songsDB.del(s.id); toast('Canción eliminada'); } } },
   ] });
 }
 async function editInfo(s) {
@@ -97,7 +96,7 @@ export async function importFile(file) {
   const base = file.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
   let title = tags.title || base, artist = tags.artist || '';
   if (!tags.title) { const m = base.match(/^(.+?)\s+[-–]\s+(.+)$/); if (m) { artist = m[1]; title = m[2]; } }
-  const song = { id: uid('s'), title, artist, created: Date.now(), source: { type: 'file', name: file.name, mime: file.type, size: file.size }, analysis: null, stems: { status: 'none' }, settings: {}, analyzing: true };
+  const song = { id: uid('s'), title, artist, created: Date.now(), source: { type: 'file', name: file.name, mime: file.type, size: file.size }, analysis: null, settings: {}, analyzing: true };
   if (tags.picture) song.thumb = await blobToDataURL(tags.picture);
   await blobs.put(song.id + ':original', file);
   await songsDB.put(song);
@@ -198,7 +197,7 @@ function linkSheet(prefill = '') {
       } catch (e) { results.replaceChildren(tip(e.message, { warn: true })); }
     }
     async function save(r) {
-      const song = { id: uid('s'), title: tIn.value.trim() || meta.title || 'Canción', artist: aIn.value.trim(), created: Date.now(), thumb: meta.thumb, source: { type: 'link', ...link }, analysis: null, stems: { status: 'none' }, settings: {}, linkChords: [] };
+      const song = { id: uid('s'), title: tIn.value.trim() || meta.title || 'Canción', artist: aIn.value.trim(), created: Date.now(), thumb: meta.thumb, source: { type: 'link', ...link }, analysis: null, settings: {}, linkChords: [] };
       if (r) { song.lyrics = lyricsFrom(r); song.duration = r.duration; }
       await songsDB.put(song); s.close(); openPlayer(song.id);
     }
@@ -207,56 +206,21 @@ function linkSheet(prefill = '') {
   if (prefill) go();
 }
 
-/* =================== Separación con el servidor =================== */
-const polling = new Set();
-export async function separate(song) {
-  if (!settings.get('serverUrl')) {
-    const r = await alertDialog({ title: 'Configura tu servidor', message: 'La separación con IA (voz, batería, bajo, guitarra, teclado) se hace en tu propio servidor gratuito. En Ajustes › Servidor encontrarás la guía paso a paso. Mientras tanto puedes usar el modo aproximado.', buttons: [{ label: 'Ahora no', value: 0 }, { label: 'Modo aproximado', value: 2 }, { label: 'Ir a Ajustes', value: 1, primary: true }] });
-    if (r === 1) { closeAllSheets(); window.tonicaNav.go('ajustes', { section: 'server' }); }
-    if (r === 2) setApprox(song, true);
-    return;
-  }
-  const blob = await blobs.get(song.id + ':original');
-  if (!blob) { toast('No encontré el audio original', { icon: 'warn' }); return; }
-  const upd = async p => { const f = await songsDB.get(song.id); Object.assign(f.stems, p); await songsDB.put(f); if (player.song && player.song.id === song.id) player.state.song.stems = f.stems; bus.emit('stems', { id: song.id, stems: f.stems }); };
+/* =================== Limpieza: la separación de pistas ya no existe =================== */
+// Borra una sola vez las pistas separadas que hubieran quedado guardadas (liberan espacio en el teléfono).
+(async () => {
   try {
-    await upd({ status: 'uploading', progress: 0, error: null, model: settings.get('stemModel') });
-    const d = await uploadForSeparation(blob, song.source.name, settings.get('stemModel'), p => upd({ progress: p }));
-    await upd({ status: 'queued', job: d.job_id, progress: 0 });
-    pollJob(song.id);
-  } catch (e) { await upd({ status: 'error', error: e.message }); toast(e.message, { icon: 'warn', ms: 5000 }); }
-}
-export async function pollJob(id) {
-  if (polling.has(id)) return; polling.add(id);
-  const upd = async p => { const f = await songsDB.get(id); if (!f) return null; Object.assign(f.stems, p); await songsDB.put(f); if (player.song && player.song.id === id) player.state.song.stems = f.stems; bus.emit('stems', { id, stems: f.stems }); return f; };
-  try {
-    for (;;) {
-      const f = await songsDB.get(id); if (!f || !f.stems.job) break;
-      let d;
-      try { d = await jobStatus(f.stems.job); } catch (e) { await new Promise(r => setTimeout(r, 6000)); continue; }
-      if (d.status === 'error') { await upd({ status: 'error', error: d.error || 'Error en el servidor' }); break; }
-      if (d.status === 'done') {
-        await upd({ status: 'downloading', progress: 0 });
-        const names = d.stems || [];
-        for (let i = 0; i < names.length; i++) { const b = await downloadStem(f.stems.job, names[i]); await blobs.put(id + ':stem:' + names[i], b); await upd({ progress: (i + 1) / names.length }); }
-        await upd({ status: 'done', names, progress: 1 });
-        deleteJob(f.stems.job);
-        toast('¡Pistas separadas! Ya puedes mezclar cada instrumento.', { icon: 'layers', ms: 4000 });
-        if (player.song && player.song.id === id) { const s2 = await songsDB.get(id); s2.settings.approx = false; await songsDB.put(s2); player.reload(); }
-        break;
-      }
-      await upd({ status: d.status, progress: d.progress || 0, queue: d.position });
-      await new Promise(r => setTimeout(r, 3000));
+    if (localStorage.getItem('tonica.nostems')) return;
+    const all = await songsDB.all();
+    for (const s of all) {
+      if (!s.stems && !(s.settings && s.settings.approx)) continue;
+      await blobs.delPrefix(s.id + ':stem:');
+      delete s.stems; if (s.settings) { delete s.settings.approx; delete s.settings.volumes; delete s.settings.mutes; delete s.settings.pans; }
+      await songsDB.put(s);
     }
-  } finally { polling.delete(id); }
-}
-async function setApprox(song, on) {
-  const f = await songsDB.get(song.id); f.settings = f.settings || {}; f.settings.approx = on; await songsDB.put(f);
-  if (player.song && player.song.id === song.id) { player.state.song = f; await player.reload(); }
-  bus.emit('songUpdated', f);
-}
-// reanudar trabajos pendientes al abrir la app
-songsDB.all().then(all => all.filter(s => s.stems && ['queued', 'processing', 'downloading'].includes(s.stems.status) && s.stems.job).forEach(s => pollJob(s.id))).catch(() => {});
+    localStorage.setItem('tonica.nostems', '1');
+  } catch (e) { /* se intenta de nuevo la próxima vez */ }
+})();
 
 /* =================== Adaptador de YouTube (enlaces) =================== */
 let ytReady = null;
@@ -411,7 +375,7 @@ function buildPlayer(song) {
     const L = player.state.loop; loopBtn.classList.toggle('on', !ad && L.a != null);
   }
   // ---- pestañas inferiores
-  const tabsDef = [['mix', 'mixer', 'Mezcla'], ['lyrics', 'lyrics', 'Letra'], ['chords', 'chords', 'Acordes'], ['melody', 'pianoroll', 'Melodía']];
+  const tabsDef = [['mix', 'mixer', 'Audio'], ['lyrics', 'lyrics', 'Letra'], ['chords', 'chords', 'Acordes'], ['melody', 'pianoroll', 'Melodía']];
   const tabBtns = tabsDef.map(([id, icn, label]) => h('button.pt', { type: 'button', 'aria-label': label, onclick: () => { tab = id; paintTabs(); renderBody(); } }, ic(icn)));
   const loopBtn = h('button.pt-solo', { type: 'button', 'aria-label': 'Bucle A-B', onclick: () => {
     if (ad) { toast('El bucle A-B está disponible para archivos de audio'); return; }
@@ -443,7 +407,7 @@ function buildPlayer(song) {
   function linkMix(s) {
     return h('div',
       ad.hasVideo ? videoHost : h('div.pad', h('div.card.center', h('div.semibold', 'Enlace de ' + ({ spotify: 'Spotify', soundcloud: 'SoundCloud', apple: 'Apple Music', deezer: 'Deezer' }[s.source.provider] || 'la web')), h('p.small.muted.mt-4', 'La reproducción integrada solo está disponible para YouTube.'), h('a.btn.tinted.sm.mt-12', { href: s.source.url, target: '_blank', rel: 'noopener' }, ic('link'), 'Abrir enlace'))),
-      h('div.upload-banner', h('div.ub-t', 'Separa la voz y los instrumentos', h('small', 'Para separar pistas y detectar acordes automáticamente, sube el archivo de audio de esta canción.')), h('button.btn.sm', { type: 'button', onclick: () => attachAudio(s) }, 'Subir')),
+      h('div.upload-banner', h('div.ub-t', 'Sube el audio de esta canción', h('small', 'Para detectar acordes, tono y tempo automáticamente y practicar a otra velocidad o en otro tono.')), h('button.btn.sm', { type: 'button', onclick: () => attachAudio(s) }, 'Subir')),
       h('div.pad.mt-8', tip('Mientras suena el video, ve a <b>Acordes</b> y toca cada acorde cuando cambia para transcribir la canción.')));
   }
   async function attachAudio(s) {
@@ -457,16 +421,7 @@ function buildPlayer(song) {
     const st = player.state;
     const wrap = h('div');
     if (player.state.error) wrap.appendChild(h('div.pad', tip(player.state.error, { warn: true })));
-    const stems = s.stems || { status: 'none' };
-    const busy = ['uploading', 'queued', 'processing', 'downloading'].includes(stems.status);
-    if (st.mode !== 'stems') {
-      const labels = { uploading: 'Subiendo al servidor…', queued: 'En cola' + (stems.queue ? ` (posición ${stems.queue})` : '') + '…', processing: 'Separando con IA…', downloading: 'Descargando pistas…' };
-      const prog = busy ? h('div.progress.mt-8', h('i', { style: `width:${Math.round((stems.progress || 0) * 100)}%` })) : null;
-      wrap.appendChild(h('div.upload-banner',
-        h('div.ub-t', busy ? labels[stems.status] : 'Separa voz e instrumentos', h('small', busy ? 'Puedes cerrar el reproductor; te aviso al terminar.' : stems.status === 'error' ? 'Error: ' + stems.error : st.mode === 'approx' ? 'Modo aproximado activo (filtros, sin IA).' : 'Voz, batería, bajo, guitarra, teclado y otros.'), prog),
-        busy ? null : h('button.btn.sm', { type: 'button', onclick: () => separate(s) }, 'Separar')));
-      wrap.appendChild(h('div.flex.pad', { style: 'justify-content:flex-end;margin-bottom:4px' }, h('button.chip.sm' + (st.mode === 'approx' ? '.on' : ''), { type: 'button', onclick: () => setApprox(s, st.mode !== 'approx') }, ic('wand'), 'Modo aproximado')));
-    } else wrap.appendChild(h('div.flex.pad', { style: 'margin-bottom:6px' }, h('span.pill-badge.accent', ic('layers'), `Separada con IA · ${st.tracks.length} pistas`)));
+    else wrap.appendChild(practiceCard(s));
     st.tracks.forEach(t => {
       const sl = slider({ min: 0, max: 1.5, step: .01, value: t.vol, cls: 'mix', label: 'Volumen ' + t.name, onInput: v => { t.vol = v; player.applyMix(); }, onChange: () => player.persist() });
       const rowEl = h('div.mix-row' + (t.mute ? '.muted' : '') + (t.solo ? '.solo' : ''),
@@ -475,15 +430,32 @@ function buildPlayer(song) {
         h('button.icon-btn.sm', { type: 'button', 'aria-label': 'Opciones de ' + t.name, onclick: () => trackMenu(t) }, ic('more')));
       wrap.appendChild(rowEl);
     });
-    if (st.mode === 'stems') wrap.appendChild(h('div.pad.mt-8', h('button.btn.tinted.block.sm', { type: 'button', onclick: () => { st.tracks.forEach(t => { t.vol = 1; t.mute = false; t.solo = false; t.pan = 0; }); player.applyMix(); player.persist(); renderBody(); } }, ic('undo'), 'Restablecer mezcla')));
     return wrap;
+  }
+  // practicar: velocidad y tono a la mano
+  function practiceCard(s) {
+    const st = player.state, k = s.analysis ? s.analysis.key : null;
+    const rateOut = h('b.tnum'), keyOut = h('b');
+    const paint = () => {
+      rateOut.textContent = Math.round(st.rate * 100) + '%';
+      const t = tr(); keyOut.textContent = (k ? keyName((k.root + t + 12) % 12, k.mode, { short: true }) + (t ? ' ' : '') : '') + (t ? '(' + (t > 0 ? '+' : '') + t + ')' : k ? '' : '0');
+    };
+    const setR = v => { player.setRate(Math.round(v * 100) / 100); paint(); paintTransport(); };
+    const setT = v => { player.setTranspose(v); paint(); paintTransport(); buildStrip(); };
+    const ctl = (label, out, dec, inc, reset) => h('div.prac-row', h('span.prac-l', label),
+      h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': label + ' menos', onclick: dec }, ic('minus')), out,
+      h('button.icon-btn.sm.filled', { type: 'button', 'aria-label': label + ' más', onclick: inc }, ic('plus')),
+      h('button.btn.plain.sm', { type: 'button', onclick: reset }, 'Original'));
+    paint();
+    return h('div.prac-card',
+      ctl('Velocidad', rateOut, () => setR(st.rate - .05), () => setR(st.rate + .05), () => setR(1)),
+      ctl('Tono', keyOut, () => setT(tr() - 1), () => setT(tr() + 1), () => setT(0)),
+      player.canTranspose ? null : h('div.small.muted', 'Tu navegador no permite cambiar el tono del audio; los acordes sí se transportan.'));
   }
   function trackMenu(t) {
     actionSheet({ title: t.name, actions: [
-      { label: t.solo ? 'Quitar solo' : 'Solo', icon: 'headphones', onClick: () => { player.setTrack(t.id, { solo: !t.solo }); renderBody(); } },
       { label: t.mute ? 'Activar' : 'Silenciar', icon: t.mute ? 'speaker' : 'speakerOff', onClick: () => { player.setTrack(t.id, { mute: !t.mute }); renderBody(); } },
       { label: 'Panorama (izquierda / derecha)', icon: 'mixer', onClick: () => panSheet(t) },
-      player.state.mode === 'stems' ? { label: 'Descargar esta pista', icon: 'download', onClick: async () => { const b = await blobs.get(getSong().id + ':stem:' + t.id); if (b) saveFile(b, `${getSong().title} - ${t.name}.mp3`); } } : null,
     ] });
   }
   function panSheet(t) {
@@ -713,9 +685,8 @@ function buildPlayer(song) {
     const wrap = h('div');
     if (isLink) { wrap.appendChild(emptyState({ icon: 'pianoroll', title: 'Melodía', text: 'Sube el archivo de audio para transcribir las notas de la voz.' })); return wrap; }
     const notes = s.melody;
-    const hasVocals = s.stems && s.stems.status === 'done' && s.stems.names.includes('vocals');
     if (!notes) {
-      wrap.appendChild(emptyState({ icon: 'pianoroll', title: 'Transcribir la melodía', text: hasVocals ? 'Detecto las notas de la pista de voz separada.' : 'Funciona mejor con la voz separada (pestaña Mezcla › Separar). También puedo intentarlo con la mezcla completa.', action: h('button.btn.filled', { type: 'button', onclick: () => detectMelody(s) }, ic('wand'), 'Detectar notas') }));
+      wrap.appendChild(emptyState({ icon: 'pianoroll', title: 'Transcribir la melodía', text: 'Detecto las notas de la melodía principal (normalmente la voz) de la canción.', action: h('button.btn.filled', { type: 'button', onclick: () => detectMelody(s) }, ic('wand'), 'Detectar notas') }));
       return wrap;
     }
     const canvas = h('canvas');
@@ -753,13 +724,12 @@ function buildPlayer(song) {
     return wrap;
   }
   async function detectMelody(s) {
-    const hasVocals = s.stems && s.stems.status === 'done' && s.stems.names.includes('vocals');
-    const b = await blobs.get(s.id + (hasVocals ? ':stem:vocals' : ':original'));
+    const b = await blobs.get(s.id + ':original');
     if (!b) { toast('No hay audio'); return; }
     const stop = toast('Transcribiendo la melodía…', { icon: 'pianoroll', ms: 120000 });
     try {
       const { samples } = await decodeForAnalysis(b);
-      const r = await runWorker({ type: 'melody', samples, sr: 22050, mix: !hasVocals }, [samples.buffer]);
+      const r = await runWorker({ type: 'melody', samples, sr: 22050, mix: true }, [samples.buffer]);
       const f = await songsDB.get(s.id); f.melody = r.notes; await songsDB.put(f); refreshSong(f); stop(); renderBody();
     } catch (e) { stop(); toast('Error: ' + e.message, { icon: 'warn' }); }
   }
@@ -810,14 +780,13 @@ function buildPlayer(song) {
       { label: 'Cambiar título y artista', icon: 'tag', onClick: async () => { await editInfo(s); const f = await songsDB.get(s.id); refreshSong(f); hdr.querySelector('.ph-t').textContent = f.title; hdr.querySelector('.ph-s').textContent = f.artist || ''; } },
       { label: 'Agregar a un apartado', icon: 'folderPlus', onClick: () => addToCollection({ title: s.title, subtitle: s.artist || 'Canción', route: 'canciones', params: { abrir: s.id }, kind: 'song' }) },
       { label: 'Información del archivo', icon: 'info', onClick: () => fileInfo(s) },
-      { label: 'Eliminar canción', icon: 'trash', destructive: true, onClick: async () => { if (await confirmDialog('¿Eliminar canción?', 'Se borran el audio, las pistas y la letra.', 'Eliminar', true)) { sh.close(); player.unload(); await songsDB.del(s.id); } } },
+      { label: 'Eliminar canción', icon: 'trash', destructive: true, onClick: async () => { if (await confirmDialog('¿Eliminar canción?', 'Se borran el audio y la letra.', 'Eliminar', true)) { sh.close(); player.unload(); await songsDB.del(s.id); } } },
     ] });
   }
   function exportMenu(s) {
     const st = player.state;
     actionSheet({ title: 'Exportar y descargar', actions: [
       s.source.type === 'file' ? { label: 'Audio original', icon: 'fileAudio', onClick: async () => { const b = await blobs.get(s.id + ':original'); if (b) saveFile(b, s.source.name || (s.title + '.mp3')); } } : null,
-      st.mode === 'stems' ? { label: 'Todas las pistas separadas', icon: 'layers', onClick: async () => { for (const t of st.tracks) { const b = await blobs.get(s.id + ':stem:' + t.id); if (b) await saveFile(b, `${s.title} - ${t.name}.mp3`); } } } : null,
       s.source.type === 'file' ? { label: 'Mezcla actual (WAV, con tono)', icon: 'mixer', onClick: async () => { const stop = toast('Preparando la mezcla…', { icon: 'mixer', ms: 120000 }); try { const b = await exportMix(); stop(); saveFile(b, `${s.title} (mezcla${st.transpose ? ' ' + (st.transpose > 0 ? '+' : '') + st.transpose : ''}).wav`); } catch (e) { stop(); toast(e.message, { icon: 'warn' }); } } } : null,
       { label: 'Cifrado (acordes y letra)', icon: 'chords', onClick: () => { const t = chordSheet(s, tr(), songKey()); saveFile(new Blob([t.plain], { type: 'text/plain' }), s.title + ' - cifrado.txt'); } },
       s.lyrics && s.lyrics.synced ? { label: 'Letra sincronizada (.lrc)', icon: 'lyrics', onClick: () => saveFile(new Blob([toLRC(s.lyrics.synced)], { type: 'text/plain' }), s.title + '.lrc') } : null,
@@ -829,7 +798,6 @@ function buildPlayer(song) {
     sheet({ title: 'Información', size: 'medium', content: h('div.group-wrap', { style: 'margin-top:6px' }, h('div.group', [
       ['Título', s.title], ['Artista', s.artist || '—'], ['Origen', s.source.type === 'file' ? s.source.name : s.source.url], ['Tamaño', s.source.size ? (s.source.size / 1048576).toFixed(1) + ' MB' : '—'],
       ['Duración', fmtTime(s.duration || T.duration)], ['Tono', a ? keyName(a.key.root, a.key.mode) : (s.linkKey ? keyName(s.linkKey.root, s.linkKey.mode) : '—')], ['Tempo', a ? a.bpm + ' BPM' : '—'], ['Afinación', a ? (a.tuning > 0 ? '+' : '') + a.tuning + ' cents' : '—'],
-      ['Pistas', s.stems && s.stems.status === 'done' ? s.stems.names.map(n => STEM_INFO[n] ? STEM_INFO[n].name : n).join(', ') : 'Sin separar'],
     ].map(([k, v]) => row({ title: k, value: v, chevron: false })))) });
   }
   function refreshSong(f) { if (player.song && player.song.id === f.id) player.state.song = f; Object.assign(song, f); }
@@ -875,13 +843,11 @@ function buildPlayer(song) {
       paintTransport(); onTime();
     }));
   }
-  subs.push(bus.on('stems', d => { if (d.id === song.id && tab === 'mix') { song.stems = d.stems; renderBody(); } }));
   subs.push(bus.on('songUpdated', f => { if (f.id === song.id) { Object.assign(song, f); buildStrip(); renderBody(); drawWave(); } }));
   subs.push(bus.on('analysis', d => { if (d.id === song.id && d.done) { songsDB.get(song.id).then(f => { refreshSong(f); buildStrip(); renderBody(); requestAnimationFrame(drawWave); }); } }));
   subs.push(bus.on('notation', () => { buildStrip(); renderBody(); }));
   buildStrip(); paintTabs(); paintTransport(); renderBody();
   requestAnimationFrame(() => { drawWave(); onTime(true); });
-  if (song.stems && ['queued', 'processing', 'downloading'].includes(song.stems.status)) pollJob(song.id);
 }
 
 /* =================== Selector de acordes =================== */

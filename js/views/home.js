@@ -8,20 +8,20 @@ import { STYLES, GROOVES } from '../content/styles.js';
 import { fmt, createCtx, progressionPlayer } from './widgets.js';
 import { unlock } from '../audio.js';
 
-const SUGGESTIONS = ['Afinar guitarra', 'Metrónomo a 80', 'Pentatónica de La menor', 'Separar la voz', 'Progresión de bachata', 'Afinar bajo de 5 cuerdas', 'Medir frecuencias', 'Acorde de Fa sostenido menor'];
+const SUGGESTIONS = ['Afinar guitarra', 'Metrónomo a 80', 'Pentatónica de La menor', 'Pad en Re', 'Progresión de bachata', 'Afinar bajo de 5 cuerdas', 'Medir frecuencias', 'Acorde de Fa sostenido menor'];
 
 const TOOLS = [
   { word: 'Afinador', sub: 'Guitarra · Bajo · Uke', icon: 'tune', g: 'linear-gradient(135deg,#34C759,#0F9D58)', route: 'afinar', params: { modo: 'afinador' } },
   { word: 'Metró­nomo', sub: 'Tempo y compás', icon: 'metronome', g: 'linear-gradient(135deg,#FF9500,#FF3B30)', route: 'estudio', params: { seg: 'metronomo' } },
   { word: 'RTA', sub: 'Frecuencias', icon: 'rta', g: 'linear-gradient(135deg,#AF52DE,#32ADE6)', route: 'afinar', params: { modo: 'rta' } },
   { word: 'Pad', sub: 'Colchón y muestras', icon: 'pad', g: 'linear-gradient(135deg,#FF2D55,#5856D6)', route: 'estudio', params: { seg: 'pad' } },
-  { word: 'Separar', sub: 'Voz e instrumentos', icon: 'layers', g: 'linear-gradient(135deg,#3CD6E2,#0B7285)', route: 'canciones', params: { accion: 'subir' } },
   { word: 'Acordes', sub: 'Crear y buscar', icon: 'chords', g: 'linear-gradient(135deg,#FA2D48,#AF52DE)', route: 'estudio', params: { seg: 'acordes' } },
   { word: 'Letras', sub: 'Transcribir y traducir', icon: 'lyrics', g: 'linear-gradient(135deg,#5856D6,#007AFF)', route: 'canciones', params: { accion: 'enlace' } },
   { word: 'Grooves', sub: 'Ritmos de batería', icon: 'drums', g: 'linear-gradient(135deg,#FF9500,#FFCC00)', route: 'aprender/drums/grooves', params: {} },
   { word: 'Voz', sub: 'Rango y afinación', icon: 'voice', g: 'linear-gradient(135deg,#EC4899,#A855F7)', route: 'aprender/voice/rango', params: {} },
   { word: 'Zona libre', sub: 'Tus letras y acordes', icon: 'notebook', g: 'linear-gradient(135deg,#FF9500,#FF2D55)', route: 'canciones/libre', params: {} },
-  { word: 'Reconocer', sub: '¿Qué canción suena?', icon: 'waveform2', g: 'linear-gradient(135deg,#0EA5E9,#6366F1)', action: () => import('./listen.js').then(m => m.openRecognizer()) },
+  { word: 'Proyec­tos', sub: 'Progresiones propias', icon: 'studio', g: 'linear-gradient(135deg,#0EA5E9,#6366F1)', route: 'estudio', params: { seg: 'proyectos' } },
+  { word: 'Escalas', sub: 'En el diapasón', icon: 'notes', g: 'linear-gradient(135deg,#3CD6E2,#0B7285)', route: 'aprender/guitar/escalas', params: {} },
   { word: 'Círculo', sub: 'De quintas', icon: 'target', g: 'linear-gradient(135deg,#10B981,#14B8A6)', route: 'aprender/teoria/circulo', params: {} },
 ];
 

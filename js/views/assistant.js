@@ -9,7 +9,7 @@ import { unlock, metronome } from '../audio.js';
 import { fmt, projectFromProgression } from './widgets.js';
 
 const nav = () => window.tonicaNav;
-const EXAMPLES = ['¿Qué canción suena?', 'Pad en Re', 'Nueva canción en la zona libre', 'Afinar bajo de 5 cuerdas', 'Escala pentatónica de La menor en guitarra', 'Acorde de Fa sostenido menor séptima', 'Metrónomo a 90 en 6/8', 'Progresión de bachata en Re menor', 'Medir frecuencias de la sala', 'Separar la voz de una canción', 'Traducir la letra', 'Paradiddle en batería', 'Calentamiento de voz', 'Círculo de quintas', 'Modo oscuro', 'Diseño estudio', 'Notación americana', 'Crea un apartado llamado Domingo'];
+const EXAMPLES = ['Pad en Re', 'Nueva canción en la zona libre', 'Afinar bajo de 5 cuerdas', 'Escala pentatónica de La menor en guitarra', 'Acorde de Fa sostenido menor séptima', 'Metrónomo a 90 en 6/8', 'Progresión de bachata en Re menor', 'Medir frecuencias de la sala', 'Traducir la letra', 'Paradiddle en batería', 'Calentamiento de voz', 'Círculo de quintas', 'Modo oscuro', 'Diseño estudio', 'Notación americana', 'Crea un apartado llamado Domingo'];
 
 /* ---------- Reconocimiento de notas y acordes en español ---------- */
 const NOTE_RE = /(?:^|\s)(do|re|mi|fa|sol|la|si|[a-g])(\s*(?:#|♯|sostenido|bemol|♭|b(?=\s|$|m|7)))?((?:\s*(?:menor\s+septima|septima\s+mayor|mayor\s+septima|mayor|menor|semidisminuido|disminuido|aumentado|septima|novena|sexta|sus2|sus4|suspendido|add9|maj7|maj9|m7b5|m7|m9|m6|dim7|dim|aug|7|9|6|13|m))*)(?=\s|$|[,.;?!])/g;
@@ -86,7 +86,7 @@ export function interpret(raw) {
   if (has(t, /\bzurdo\b/)) return act('Diagramas para zurdos', 'Música', 'hand', () => settings.set('hand', 'left'));
   if (has(t, /\bdiestro\b/)) return act('Diagramas para diestros', 'Música', 'hand', () => settings.set('hand', 'right'));
   if (has(t, /(desactiva|apaga|quita|oculta)r? (el )?asistente/)) return act('Desactivar el asistente', 'El botón quedará como buscador', 'sparkles', () => settings.set('assistant', false));
-  if (has(t, /servidor|separacion con ia|configurar (la )?separacion/)) return go('Configurar el servidor', 'Ajustes › Servidor', 'gear', 'ajustes', { section: 'server' });
+  if (has(t, /servidor|servidor de traduccion/)) return go('Configurar el servidor', 'Ajustes › Servidor', 'gear', 'ajustes', { section: 'server' });
   if (has(t, /ajustes|configuracion|preferencias|opciones de la app/)) return go('Abrir Ajustes', 'Apariencia, música, servidor y datos', 'gear', 'ajustes');
 
   // Apartados
@@ -118,8 +118,6 @@ export function interpret(raw) {
     const T = tuning && I.tunings.find(x => x.id === tuning);
     return go('Afinador · ' + I.name, T ? T.name : 'Afinación estándar', 'tune', 'afinar', { modo: 'afinador', inst: id, tuning: T ? tuning : undefined });
   }
-  // Reconocer canción (tipo Shazam)
-  if (has(t, /shazam|reconoc|identific|que cancion (es|suena|esta sonando)|cual es esta cancion|que (esta )?sonando|como se llama (esta|la) cancion/)) return act('Reconocer canción', 'Escucha lo que suena: nombre, tono, tempo y acordes', 'waveform2', () => { unlock(); return import('./listen.js').then(m => m.openRecognizer()); });
   // Zona libre (cancionero propio)
   if (has(t, /zona libre|seccion libre|mis notas|mis apuntes|apuntes|cancionero|mis letras|libreta|bloc de notas|anotar (una )?cancion|escribir (una )?cancion/)) {
     if (has(t, /nueva|crear|crea|escribir|anotar|agrega/)) return act('Nueva canción en la Zona libre', 'Escribe letra, acordes y tono', 'notebook', async () => { const { freeNotes } = await import('../store.js'); const n = freeNotes.create(); await nav().go('canciones/libre'); nav().push('canciones/libre/' + n.id); });
@@ -149,10 +147,6 @@ export function interpret(raw) {
   // Canciones
   if (has(t, /(subir|sube|importar|cargar|agregar|anadir)\b.*\b(cancion|audio|archivo|mp3|tema)|subir archivo/)) return go('Subir una canción', 'Analiza acordes, tono y tempo', 'upload', 'canciones', { accion: 'subir' });
   if (has(t, /enlace|\blink\b|youtube|spotify|soundcloud|\burl\b/)) return go('Pegar un enlace', 'Busca la letra y transcribe', 'link', 'canciones', { accion: 'enlace' });
-  if (has(t, /separ|quitar (la )?voz|karaoke|aislar|\bpistas\b|stems|sin voz|instrumental|moises/)) return act('Separar voz e instrumentos', 'Abre una canción y toca «Separar»', 'layers', async () => {
-    const { player } = await import('../player.js');
-    if (player.song) { const m = await import('./songs.js'); m.openPlayer(player.song.id); } else nav().go('canciones', { accion: 'subir' });
-  });
   if (has(t, /traduc/)) return act('Traducir la letra', 'De la canción abierta', 'translate', async () => {
     const { player } = await import('../player.js');
     if (player.song) { const m = await import('./songs.js'); m.openPlayer(player.song.id); toast('Toca el ícono de traducir arriba a la derecha', { icon: 'translate' }); } else { nav().go('canciones'); toast('Abre una canción con letra para traducirla', { icon: 'translate' }); }
@@ -269,7 +263,6 @@ async function buildIndex() {
   add('Metrónomo', 'Tempo y compás', 'metronome', 'estudio', { seg: 'metronomo' }, 'bpm click');
   add('Pad', 'Colchón por tonalidad y muestras', 'pad', 'estudio', { seg: 'pad' }, 'ambiente colchon sampler muestras');
   add('Zona libre', 'Tus letras, acordes y tonos', 'notebook', 'canciones/libre', {}, 'cancionero apuntes notas letras acordes libreta');
-  add('Reconocer canción', '¿Qué canción suena?', 'waveform2', 'canciones', {}, 'shazam reconocer identificar escuchar');
   add('Buscador de acordes', 'Por nombre o por notas', 'chords', 'estudio', { seg: 'acordes' });
   add('Canciones', 'Biblioteca y transcripción', 'songs', 'canciones');
   add('Ajustes', 'Apariencia, música, servidor', 'gear', 'ajustes');
@@ -332,7 +325,7 @@ export async function openAssistant(q = '', run = false) {
       h('div', h('div.group-h', { style: 'padding:18px 30px 6px' }, 'Ir a'), h('div.list', [
         row({ icon: 'learn', title: 'Aprender', subtitle: 'Guitarra, bajo, teclado, batería y canto', onClick: () => { s.close(); nav().go('aprender'); } }),
         row({ icon: 'tune', title: 'Afinar', subtitle: 'Afinador y RTA', onClick: () => { s.close(); nav().go('afinar'); } }),
-        row({ icon: 'songs', title: 'Canciones', subtitle: 'Transcribir, traducir, separar y descargar', onClick: () => { s.close(); nav().go('canciones'); } }),
+        row({ icon: 'songs', title: 'Canciones', subtitle: 'Transcribir, traducir y descargar', onClick: () => { s.close(); nav().go('canciones'); } }),
         row({ icon: 'studio', title: 'Estudio', subtitle: 'Crear progresiones, acordes y metrónomo', onClick: () => { s.close(); nav().go('estudio'); } }),
         row({ icon: 'folderPlus', title: 'Crear un apartado', subtitle: 'Agrupa lo que quieras en Inicio', onClick: async () => { s.close(); const n = await promptDialog('Nuevo apartado', '', 'Ej. Ideas para el coro'); if (n) { const c = collections.create(n.trim()); nav().go('inicio/apartado/' + c.id); } } }),
       ])),
