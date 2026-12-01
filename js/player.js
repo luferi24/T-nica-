@@ -1,23 +1,10 @@
-// Reproductor multipista (estilo Moises): pistas sincronizadas, mezcla, velocidad, tono, bucle y metrónomo inteligente.
+// Reproductor de canciones: velocidad, tono, bucle, volumen y metrónomo inteligente.
 import { engine, unlock, click } from './audio.js';
 import { bus, blobs, songsDB, settings } from './store.js';
 import { cover } from './covers.js';
 import { h } from './ui.js';
 
-export const STEM_INFO = {
-  vocals: { name: 'Voz', icon: 'voice' },
-  drums: { name: 'Batería', icon: 'drums' },
-  bass: { name: 'Bajo', icon: 'bass' },
-  guitar: { name: 'Guitarra', icon: 'guitar' },
-  piano: { name: 'Teclado', icon: 'keys' },
-  other: { name: 'Otros', icon: 'layers' },
-  original: { name: 'Original', icon: 'songs' },
-  center: { name: 'Centro (voz)', icon: 'voice' },
-  lows: { name: 'Graves', icon: 'bass' },
-  highs: { name: 'Brillo', icon: 'sparkles' },
-  sides: { name: 'Lados (ambiente)', icon: 'headphones' },
-};
-const STEM_ORDER = ['vocals', 'drums', 'bass', 'guitar', 'piano', 'other'];
+export const STEM_INFO = { original: { name: 'Volumen de la canción', icon: 'speaker' } };
 
 let workletReady = null;
 async function ensureWorklet(ctx) {
@@ -92,27 +79,11 @@ export const player = {
     emit();
     if (!song.source || song.source.type !== 'file') { st.mode = 'link'; st.ready = true; emit(); return; }
     await buildGraph();
-    const stemsDone = song.stems && song.stems.status === 'done' && song.stems.names && song.stems.names.length;
-    if (stemsDone) {
-      st.mode = 'stems';
-      for (const name of STEM_ORDER.filter(n => song.stems.names.includes(n)).concat(song.stems.names.filter(n => !STEM_ORDER.includes(n)))) {
-        const b = await blobs.get(song.id + ':stem:' + name);
-        if (!b) continue;
-        const url = URL.createObjectURL(b); urls.push(url);
-        const el = makeEl(url);
-        addTrack(name, el, nodes.ctx.createMediaElementSource(el));
-      }
-      if (!st.tracks.length) st.mode = 'original';
-    }
-    if (!st.tracks.length) {
-      const b = await blobs.get(song.id + ':original');
-      if (!b) { st.error = 'No se encontró el audio de esta canción en el dispositivo.'; st.ready = true; emit(); return; }
-      const url = URL.createObjectURL(b); urls.push(url);
-      const el = makeEl(url);
-      const src = nodes.ctx.createMediaElementSource(el);
-      if (s.approx) this._buildApprox(el, src);
-      else { st.mode = 'original'; addTrack('original', el, src); }
-    }
+    const b = await blobs.get(song.id + ':original');
+    if (!b) { st.error = 'No se encontró el audio de esta canción en el dispositivo.'; st.ready = true; emit(); return; }
+    const url = URL.createObjectURL(b); urls.push(url);
+    const el = makeEl(url);
+    st.mode = 'original'; addTrack('original', el, nodes.ctx.createMediaElementSource(el));
     const m = master();
     m.addEventListener('ended', () => {
       if (st.repeat) { this.seek(st.loop.on && st.loop.a != null ? st.loop.a : 0); this.play(); }
@@ -122,26 +93,6 @@ export const player = {
     this.applyMix(); this.setRate(st.rate, true); this.setTranspose(st.transpose, true);
     st.ready = true; emit();
     if (autoplay) this.play();
-  },
-  _buildApprox(el, src) {
-    const { ctx } = nodes;
-    st.mode = 'approx';
-    const split = ctx.createChannelSplitter(2);
-    src.connect(split);
-    const mid = ctx.createGain(), side = ctx.createGain();
-    const lM = ctx.createGain(); lM.gain.value = .5; const rM = ctx.createGain(); rM.gain.value = .5;
-    const lS = ctx.createGain(); lS.gain.value = .5; const rS = ctx.createGain(); rS.gain.value = -.5;
-    split.connect(lM, 0); split.connect(rM, 1); lM.connect(mid); rM.connect(mid);
-    split.connect(lS, 0); split.connect(rS, 1); lS.connect(side); rS.connect(side);
-    const filt = (type, f, q = .707) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
-    const center = filt('highpass', 160); const c2 = filt('lowpass', 6500); mid.connect(center); center.connect(c2);
-    const lows = filt('lowpass', 160); mid.connect(lows);
-    const highs = filt('highpass', 6500); mid.connect(highs);
-    // lados en estéreo: L = s, R = -s
-    const merger = ctx.createChannelMerger(2); const inv = ctx.createGain(); inv.gain.value = -1;
-    side.connect(merger, 0, 0); side.connect(inv); inv.connect(merger, 0, 1);
-    addTrack('center', el, c2); addTrack('lows', el, lows); addTrack('highs', el, highs); addTrack('sides', el, merger);
-    st.tracks.forEach((t, i) => { if (i > 0) t.shared = true; });
   },
   unload() {
     this.pauseAll(); cancelAnimationFrame(raf); clearTimeout(countTimer);
@@ -272,15 +223,8 @@ export async function exportMix(onProgress) {
   const song = st.song; if (!song) throw new Error('No hay canción');
   const c = engine.ctx;
   const parts = [];
-  if (st.mode === 'stems') {
-    const anySolo = st.tracks.some(t => t.solo);
-    for (const t of st.tracks) {
-      const on = anySolo ? t.solo : !t.mute; if (!on || t.vol <= 0) continue;
-      const b = await blobs.get(song.id + ':stem:' + t.id); if (!b) continue;
-      parts.push({ blob: b, vol: t.vol, pan: t.pan });
-    }
-  } else { const b = await blobs.get(song.id + ':original'); parts.push({ blob: b, vol: 1, pan: 0 }); }
-  if (!parts.length) throw new Error('Todas las pistas están silenciadas');
+  const b = await blobs.get(song.id + ':original'); if (b) parts.push({ blob: b, vol: 1, pan: 0 });
+  if (!parts.length) throw new Error('No se encontró el audio de esta canción');
   let L = null, R = null, sr = c.sampleRate;
   for (let i = 0; i < parts.length; i++) {
     onProgress && onProgress(i / parts.length * .7);

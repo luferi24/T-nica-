@@ -1,7 +1,7 @@
 {
   "name": "Tónica",
   "short_name": "Tónica",
-  "description": "Aprende guitarra, bajo, teclado, batería y canto; afina, transcribe y separa canciones, crea progresiones y mide frecuencias.",
+  "description": "Aprende guitarra, bajo, teclado, batería y canto; afina, transcribe canciones, crea progresiones y mide frecuencias.",
   "lang": "es",
   "start_url": "./#/inicio",
   "scope": "./",
