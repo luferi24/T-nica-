@@ -8,7 +8,8 @@ import { cover } from '../covers.js';
 import { ART, artFor } from '../backgrounds.js';
 
 const THEMES = [
-  { id: 'apple', name: 'Apple Music', sub: 'Principal', prev: ['#ffffff', '#FA2D48', '#f2f2f7'], dprev: ['#000', '#FA2D48', '#1c1c1e'] },
+  { id: 'future', name: 'Futurista', sub: 'Vidrio y luz', prev: ['linear-gradient(160deg,#BFD8FF,#E3D6FF 50%,#FFD3E0)', 'linear-gradient(135deg,#FF4F6E,#FF9A6B)', 'rgba(255,255,255,.7)'], dprev: ['radial-gradient(circle at 50% 40%,#2A1F3D,#05060A 70%)', 'linear-gradient(120deg,#6DF2FF,#C18CFF,#FF7AD9)', 'rgba(255,255,255,.1)'] },
+  { id: 'apple', name: 'Apple Music', sub: 'Clásico', prev: ['#ffffff', '#FA2D48', '#f2f2f7'], dprev: ['#000', '#FA2D48', '#1c1c1e'] },
   { id: 'studio', name: 'Estudio', sub: 'Estilo Moises', prev: ['#EEF4F5', '#0BAFC0', '#fff'], dprev: ['#0C1316', '#3CD6E2', '#16212A'] },
   { id: 'minimal', name: 'Minimal', sub: 'Sin distracciones', prev: ['#fff', '#111', '#f4f4f4'], dprev: ['#0a0a0a', '#f2f2f2', '#1c1c1c'] },
   { id: 'stage', name: 'Escenario', sub: 'Alto contraste', prev: ['#fff', '#0033CC', '#f0f0f0'], dprev: ['#000', '#FFD60A', '#1a1a1a'] },

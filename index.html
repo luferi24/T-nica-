@@ -24,7 +24,7 @@
       var r = document.documentElement;
       var mode = s.mode || 'auto';
       if (mode === 'auto') mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      r.dataset.theme = s.theme || 'apple';
+      r.dataset.theme = s.theme || (s.onboarded ? 'apple' : 'future');
       r.dataset.mode = mode;
       r.dataset.bg = s.background || 'default';
       if (s.textScale) r.style.setProperty('--ts', s.textScale);

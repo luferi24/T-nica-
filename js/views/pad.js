@@ -34,10 +34,10 @@ export function knob({ label, value, min = 0, max = 1, fmt, onInput, log = false
   };
   const set = v => { const nv = Math.max(min, Math.min(max, v)); if (nv === value) return; value = nv; paint(); onInput(value); };
   let drag = null;
-  el.addEventListener('pointerdown', e => { e.preventDefault(); el.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, v: value }; el.classList.add('turning'); });
+  el.addEventListener('pointerdown', e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (x) { /* ok */ } drag = { x: e.clientX, y: e.clientY, v: value }; el.classList.add('turning'); });
   el.addEventListener('pointermove', e => { if (!drag) return; set(toV(Math.max(0, Math.min(1, toT(drag.v) + ((drag.y - e.clientY) + (e.clientX - drag.x) * .6) / 170)))); });
   const end = () => { drag = null; el.classList.remove('turning'); };
-  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('lostpointercapture', end);
   el.addEventListener('keydown', e => { const d = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? .05 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -.05 : 0; if (d) { set(toV(Math.max(0, Math.min(1, toT(value) + d)))); e.preventDefault(); } });
   el.addEventListener('dblclick', () => { if (el.dataset.def != null) set(+el.dataset.def); });
   paint();

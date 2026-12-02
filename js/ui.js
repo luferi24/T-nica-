@@ -80,6 +80,7 @@ export function toast(msg, opts = {}) {
 const sheetStack = [];
 /** Hoja inferior estilo iOS. */
 export function sheet({ title = '', content, size = 'medium', onClose, left, right, className = '', noHead = false, floating = false, dismissable = true } = {}) {
+  dragGhost.hide();
   const back = h('div.backdrop');
   const el = h('div.sheet' + (size === 'large' ? '.large' : size === 'full' ? '.full' : '') + (floating ? '.floating' : ''), { role: 'dialog', 'aria-modal': 'true', 'aria-label': title || 'Panel', class: className || null });
   const body = h('div.sheet-body');
@@ -254,6 +255,38 @@ export function tip(text, { warn = false, icon: icn } = {}) {
   return h('div.tip' + (warn ? '.warn' : ''), ic(icn || (warn ? 'warn' : 'bulb')), h('div', { html: text }));
 }
 export function ring(pct, label) { return h('div.ring', { style: `--v:${Math.round(pct)}` }, h('span', label != null ? label : Math.round(pct) + '%')); }
+
+/* ---------- Arrastrar: una sola ficha flotante para toda la app ----------
+   Nunca puede quedar pegada: se quita al soltar en cualquier parte, si el sistema cancela el gesto,
+   al abrir una hoja, al cambiar de pantalla o al salir de la app. */
+let ghostEl = null;
+export const dragGhost = {
+  show(text, x, y) { this.hide(); ghostEl = h('div.drag-ghost', { 'aria-hidden': 'true' }, text); document.body.appendChild(ghostEl); this.move(x, y); },
+  move(x, y) { if (ghostEl) ghostEl.style.transform = `translate3d(${Math.round(x - 30)}px,${Math.round(y - 58)}px,0) scale(1.06)`; },
+  hide() { if (ghostEl) { ghostEl.remove(); ghostEl = null; } document.querySelectorAll('.drag-ghost').forEach(e => e.remove()); },
+  get active() { return !!ghostEl; },
+};
+['blur', 'pagehide', 'hashchange'].forEach(ev => window.addEventListener(ev, () => dragGhost.hide()));
+document.addEventListener('visibilitychange', () => { if (document.hidden) dragGhost.hide(); });
+/** Sigue un dedo en toda la pantalla (aunque salga del elemento o algo lo tape) hasta soltar o cancelar. */
+export function trackPointer(e, { move, up, cancel } = {}) {
+  const id = e.pointerId;
+  const block = ev => ev.preventDefault();
+  const onMove = ev => { if (ev.pointerId === id && move) move(ev); };
+  const done = (fn, ev) => { if (ev && ev.pointerId !== id) return; off(); fn && fn(ev); };
+  const onUp = ev => done(up, ev), onCancel = ev => done(cancel, ev), onBlur = () => done(cancel);
+  function off() {
+    window.removeEventListener('pointermove', onMove, true); window.removeEventListener('pointerup', onUp, true);
+    window.removeEventListener('pointercancel', onCancel, true); window.removeEventListener('blur', onBlur);
+    document.removeEventListener('touchmove', block, { capture: true });
+  }
+  window.addEventListener('pointermove', onMove, true); window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('pointercancel', onCancel, true); window.addEventListener('blur', onBlur);
+  return { stop: off, lockScroll() { document.addEventListener('touchmove', block, { passive: false, capture: true }); } };
+}
+
+/** Captura el dedo sin fallar: en iPhone setPointerCapture a veces lanza un error. */
+export function capturePointer(el, id) { try { el.setPointerCapture(id); } catch (e) { /* el gesto sigue sin captura */ } }
 
 /* ---------- Gestos: mantener pulsado ---------- */
 export function onLongPress(el, fn, ms = 420) {
