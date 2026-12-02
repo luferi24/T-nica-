@@ -6,10 +6,11 @@ import { noteName } from '../theory.js';
 import { INSTRUMENTS, INSTRUMENT_ORDER } from '../content/lessons.js';
 import { cover } from '../covers.js';
 import { ART, artFor } from '../backgrounds.js';
+import { mic } from '../audio.js';
 
 const THEMES = [
+  { id: 'apple', name: 'Apple Music', sub: 'Principal', prev: ['#ffffff', '#FA2D48', '#f2f2f7'], dprev: ['#000', '#FA2D48', '#1c1c1e'] },
   { id: 'future', name: 'Futurista', sub: 'Vidrio y luz', prev: ['linear-gradient(160deg,#BFD8FF,#E3D6FF 50%,#FFD3E0)', 'linear-gradient(135deg,#FF4F6E,#FF9A6B)', 'rgba(255,255,255,.7)'], dprev: ['radial-gradient(circle at 50% 40%,#2A1F3D,#05060A 70%)', 'linear-gradient(120deg,#6DF2FF,#C18CFF,#FF7AD9)', 'rgba(255,255,255,.1)'] },
-  { id: 'apple', name: 'Apple Music', sub: 'Clásico', prev: ['#ffffff', '#FA2D48', '#f2f2f7'], dprev: ['#000', '#FA2D48', '#1c1c1e'] },
   { id: 'studio', name: 'Estudio', sub: 'Estilo Moises', prev: ['#EEF4F5', '#0BAFC0', '#fff'], dprev: ['#0C1316', '#3CD6E2', '#16212A'] },
   { id: 'minimal', name: 'Minimal', sub: 'Sin distracciones', prev: ['#fff', '#111', '#f4f4f4'], dprev: ['#0a0a0a', '#f2f2f2', '#1c1c1c'] },
   { id: 'stage', name: 'Escenario', sub: 'Alto contraste', prev: ['#fff', '#0033CC', '#f0f0f0'], dprev: ['#000', '#FFD60A', '#1a1a1a'] },
@@ -83,6 +84,7 @@ export function openSettings(section) {
           h('div.small.muted', { style: 'margin-top:8px;line-height:1.4' }, settings.get('micMode') === 'ask'
             ? 'Al entrar al Afinador o al RTA tocas «Activar micrófono». Se apaga apenas sales de ellos.'
             : 'Se enciende solo al entrar al Afinador o al RTA y se apaga apenas sales de ellos. En el resto de la app el micrófono queda apagado.')),
+        row({ icon: 'mic', badge: true, iconColor: '#FF3B30', title: 'Entrada y nivel', subtitle: 'Elegir micrófono o interfaz, ganancia y probar', value: settings.get('micGain') ? '+' + settings.get('micGain') + ' dB' : '', onClick: () => micSheet(render) }),
         row({ icon: 'speaker', badge: true, iconColor: '#FF9500', title: 'Seguir sonando fuera de la app', subtitle: 'Desactivado: todo se pausa al salir', chevron: false, trailing: h('label.switch', h('input', { type: 'checkbox', checked: settings.get('bgAudio'), onchange: e => settings.set('bgAudio', e.target.checked) }), h('span.sw-track'), h('span.sw-knob')) }),
       ], { header: 'Micrófono y sonido', footer: 'Si el iPhone te pide permiso cada vez que abres la app: Ajustes del iPhone › Apps › Safari › Micrófono › Permitir.' }),
       group([
@@ -111,6 +113,63 @@ export function openSettings(section) {
   render();
   const off = bus.on('settings', ch => { if ('mode' in ch || 'theme' in ch || 'accent' in ch) setTimeout(render, 40); });
   const oldClose = s.close; s.close = r => { off(); oldClose(r); };
+}
+
+/* ---------- Micrófono: entrada, ganancia y medidor ---------- */
+const GAINS = [{ value: 0, label: 'Normal' }, { value: 6, label: '+6 dB' }, { value: 12, label: '+12 dB' }, { value: 18, label: '+18 dB' }];
+function micSheet(onDone) {
+  let on = false, an = null, src = null, raf = 0, buf = null, hold = 0, holdT = 0, clipT = 0;
+  const fill = h('div.mic-meter-fill'), peak = h('div.mic-meter-peak'), meter = h('div.mic-meter', fill, peak);
+  const dbEl = h('div.mic-meter-db', '— dB'), using = h('div.small.muted', { style: 'margin-top:6px;min-height:1.2em' });
+  const btn = h('button.btn.filled', { type: 'button', style: 'width:100%;justify-content:center', onclick: () => on ? stopT() : startT() }, ic('mic'), 'Probar micrófono');
+  const list = h('div.list.compact', { style: 'padding:0' });
+  const stopT = () => {
+    if (!on) return; on = false; cancelAnimationFrame(raf);
+    try { src.disconnect(an); } catch (e) { /* ok */ } mic.close(); an = null;
+    btn.replaceChildren(ic('mic'), 'Probar micrófono'); fill.style.transform = 'scaleX(0)'; peak.style.left = '0'; dbEl.textContent = '— dB';
+  };
+  const startT = async () => {
+    try {
+      const m = await mic.open(); on = true; src = m.source;
+      an = m.ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0; src.connect(an); buf = new Float32Array(an.fftSize);
+      btn.replaceChildren(ic('stop'), 'Detener prueba'); using.textContent = mic.label ? 'Usando: ' + mic.label : '';
+      fillList(); loop();
+    } catch (e) { toast(e && e.name === 'NotAllowedError' ? 'Permite el micrófono en Ajustes del iPhone › Safari' : 'No se pudo abrir el micrófono', { icon: 'warn' }); }
+  };
+  const loop = () => {
+    if (!on) return; if (!meter.isConnected) { stopT(); return; }
+    raf = requestAnimationFrame(loop);
+    an.getFloatTimeDomainData(buf); let s = 0, pk = 0;
+    for (let i = 0; i < buf.length; i++) { const v = buf[i]; s += v * v; const a = v < 0 ? -v : v; if (a > pk) pk = a; }
+    const db = 20 * Math.log10(Math.sqrt(s / buf.length) + 1e-9), pdb = 20 * Math.log10(pk + 1e-9), now = performance.now();
+    const pos = x => Math.max(0, Math.min(1, (x + 60) / 60)); // de −60 a 0 dBFS
+    fill.style.transform = `scaleX(${pos(db)})`;
+    if (pdb > hold || now - holdT > 1200) { hold = pdb; holdT = now; }
+    peak.style.left = (pos(hold) * 100) + '%';
+    if (pk > .98) clipT = now;
+    meter.classList.toggle('clip', now - clipT < 900); meter.classList.toggle('ok', db > -42 && now - clipT >= 900);
+    dbEl.textContent = (db < -80 ? '−∞' : String(Math.round(db)).replace('-', '−')) + ' dB' + (now - clipT < 900 ? ' · saturado, baja la ganancia' : db < -50 ? ' · muy bajo' : '');
+  };
+  const pick = async id => {
+    settings.set('micDevice', id); fillList();
+    if (on) { try { await mic.switchDevice(); using.textContent = mic.label ? 'Usando: ' + mic.label : ''; } catch (e) { toast('No se pudo usar esa entrada', { icon: 'warn' }); } }
+    onDone && onDone();
+  };
+  const fillList = async () => {
+    const devs = await mic.devices().catch(() => []), cur = settings.get('micDevice') || '';
+    const named = devs.filter(d => d.deviceId && d.deviceId !== 'default');
+    const items = [{ id: '', name: 'Automática', sub: 'La que use el sistema (micrófono del iPhone o auriculares conectados)' }]
+      .concat(named.map((d, i) => ({ id: d.deviceId, name: d.label || 'Entrada ' + (i + 1), sub: /usb|interface|interfaz|scarlett|irig|audient|focusrite|behringer|presonus|motu|zoom|tascam/i.test(d.label) ? 'Interfaz / consola' : /bluetooth|airpods|bt/i.test(d.label) ? 'Bluetooth (más latencia)' : /head|auric|wired|cable/i.test(d.label) ? 'Auriculares con micrófono' : '' })));
+    list.replaceChildren(...items.map(it => row({ title: it.name, subtitle: it.sub, chevron: false, trailing: it.id === cur ? ic('check') : '', onClick: () => pick(it.id) })));
+    if (named.length && !named.some(d => d.label)) list.append(h('div.small.muted', { style: 'padding:8px 16px' }, 'Toca «Probar micrófono» para ver el nombre de cada entrada.'));
+  };
+  fillList();
+  sheet({ title: 'Micrófono', size: 'large', onClose: stopT, content: h('div.pad', { style: 'padding-bottom:30px' },
+    h('div.mic-test', meter, dbEl, using, h('div.mt-12', btn)),
+    h('div.group-h.mt-16', { style: 'padding:0 4px 7px' }, 'Entrada'), h('div.group', list),
+    h('div.group-h.mt-16', { style: 'padding:0 4px 7px' }, 'Ganancia de entrada'),
+    segmented(GAINS, settings.get('micGain') || 0, v => { settings.set('micGain', v); onDone && onDone(); }, 'flush'),
+    h('div.small.muted', { style: 'margin-top:10px;line-height:1.45' }, 'La barra debe moverse en verde al tocar o cantar, sin llegar al rojo. Si el instrumento suena bajo (cuerdas de nylon, voz suave o el teléfono lejos), sube la ganancia. Con una interfaz o consola, elige su entrada arriba: Tónica capta el sonido limpio, sin filtros de llamada que deforman la afinación.')) });
 }
 
 function refSheet(onDone) {

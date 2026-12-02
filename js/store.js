@@ -17,7 +17,7 @@ function save(key, v) {
 
 /* ---------- Ajustes ---------- */
 export const DEFAULTS = {
-  theme: 'future',         // future | apple | studio | minimal | stage | graphite | aluminum | analog
+  theme: 'apple',          // apple | future | studio | minimal | stage | graphite | aluminum | analog
   mode: 'auto',            // auto | light | dark
   accent: '',              // '' = el del diseño
   textScale: 1,
@@ -33,6 +33,8 @@ export const DEFAULTS = {
   transMode: 'auto',       // auto (servidor → en línea) | server | online
   countIn: 0,
   micMode: 'auto',         // ask (preguntar) | auto (se enciende al entrar al Afinador/RTA y se apaga al salir)
+  micDevice: '',           // entrada elegida ('' = la del sistema)
+  micGain: 0,              // ganancia de entrada en dB (0 · 6 · 12 · 18)
   bgAudio: false,          // seguir sonando fuera de la app
   background: 'default',   // fondo de la app
   onboarded: false,

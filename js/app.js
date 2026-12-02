@@ -441,7 +441,7 @@ function parseHash() {
   if (qs) qs.split('&').forEach(kv => { const [k, v] = kv.split('='); if (k) params[k] = decodeURIComponent(v || ''); });
   return { path, params };
 }
-const APP_V = '1.9.0'; // también en css/app.css (--app-v) y sw.js
+const APP_V = '1.10.0'; // también en css/app.css (--app-v) y sw.js
 function selfHeal() {
   // si la hoja de estilos no es de esta versión (caché vieja), se vacía la caché y se recarga una sola vez
   if (location.protocol !== 'https:' || !('caches' in window)) return false;
@@ -477,24 +477,10 @@ function fitScreen() {
 }
 fitScreen();
 addEventListener('resize', fitScreen); addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
-// Diseño Futurista: se estrena una vez, con la opción de volver al anterior
-function offerFuture() {
-  try {
-    if (localStorage.getItem('tonica.future.v1')) return;
-    localStorage.setItem('tonica.future.v1', '1');
-    const raw = JSON.parse(localStorage.getItem('tonica.settings') || '{}');
-    if (!raw.onboarded) return; // instalación nueva: ya empieza con el diseño Futurista
-    const prev = raw.theme || 'apple';
-    if (prev === 'future') return;
-    settings.set('theme', 'future');
-    setTimeout(() => toast('Nuevo diseño Futurista · toca aquí para volver al anterior', { icon: 'sparkles', ms: 9000, onClick: () => settings.set('theme', prev) }), 1400);
-  } catch (e) { /* nada */ }
-}
 async function boot() {
   if (selfHeal()) return;
   registerSW();
   mountAmbient(document.getElementById('app'));
-  offerFuture();
   applyAppearance();
   buildDock();
   const start = parseHash();
