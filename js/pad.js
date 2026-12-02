@@ -1,5 +1,5 @@
 // Pad: colchón de ambiente por tonalidad + cuadrícula de muestras, con salida estéreo o dividida y grabación.
-import { engine, unlock, click, Transport, mic } from './audio.js';
+import { engine, unlock, click, Transport, mic, makeReverbIR, softWaves } from './audio.js';
 import { bus, blobs } from './store.js';
 import { noteName } from './theory.js';
 
@@ -87,11 +87,8 @@ function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localSto
 
 /* ---------- Grafo de audio ---------- */
 let G = null;
-function makeIR(c, secs, pre = 0, curve = 2.6) {
-  const p0 = Math.floor(c.sampleRate * pre), len = Math.floor(c.sampleRate * secs) + p0, ir = c.createBuffer(2, len, c.sampleRate);
-  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = p0; i < len; i++) { const t = (i - p0) / (len - p0); d[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, curve) * (i - p0 < 400 ? (i - p0) / 400 : 1); } }
-  return ir;
-}
+// Reverbs con reflexiones tempranas y cola que se oscurece (suena a sala real, no a ruido)
+const makeIR = (c, secs, pre = 0, damp = .45) => makeReverbIR(c, secs, { pre, damp });
 const volCurve = v => .85 * v * v; // volumen perceptual: los valores bajos son de verdad bajos
 function graph() {
   if (G) return G;
@@ -100,13 +97,13 @@ function graph() {
   const eqL = c.createBiquadFilter(); eqL.type = 'lowshelf'; eqL.frequency.value = 220;
   const eqH = c.createBiquadFilter(); eqH.type = 'highshelf'; eqH.frequency.value = 3500;
   const dry = c.createGain(), wet = c.createGain(), conv = c.createConvolver();
-  conv.buffer = makeIR(c, 4.5);
+  conv.buffer = makeIR(c, 4.5, .025, .4);
   padBus.connect(eqL); eqL.connect(eqH); eqH.connect(dry); eqH.connect(conv); conv.connect(wet);
   const sampleBus = c.createGain();
   const mix = c.createGain(); dry.connect(mix); wet.connect(mix); sampleBus.connect(mix);
   // reverbs de las muestras (cada celda elige tipo y cantidad)
   const rev = {};
-  for (const [k, r] of Object.entries(REVERBS)) { const cv = c.createConvolver(); cv.buffer = makeIR(c, r.secs, r.pre, k === 'room' ? 3.2 : 2.4); const rg = c.createGain(); rg.gain.value = .8; cv.connect(rg); rg.connect(mix); rev[k] = cv; }
+  for (const [k, r] of Object.entries(REVERBS)) { const cv = c.createConvolver(); cv.buffer = makeIR(c, r.secs, r.pre, k === 'room' ? .6 : k === 'hall' ? .45 : .35); const rg = c.createGain(); rg.gain.value = .8; cv.connect(rg); rg.connect(mix); rev[k] = cv; }
   const lim = c.createDynamicsCompressor(); lim.threshold.value = -4; lim.knee.value = 2; lim.ratio.value = 18; lim.attack.value = .002; lim.release.value = .18;
   mix.connect(lim);
   const master = c.createGain(); master.gain.value = cfg.master; lim.connect(master);
@@ -154,7 +151,19 @@ function makeVoice(key) {
   const lfo = c.createOscillator(); lfo.frequency.value = .06 + cfg.motion * .14;
   const lfoG = c.createGain(); lfoG.gain.value = 120 + cfg.motion * 900; lfo.connect(lfoG); lfoG.connect(filt.frequency); lfo.start(now); oscs.push(lfo);
   const f = m => 440 * Math.pow(2, (m - 69) / 12);
-  const osc = (type, freq, det, gain, dest = filt) => { const o = c.createOscillator(); o.type = type; o.frequency.value = freq; o.detune.value = det; const g = c.createGain(); g.gain.value = gain; o.connect(g); g.connect(dest); o.start(now); oscs.push(o); return { o, g }; };
+  const W = softWaves(c);
+  // coro lento: dos LFO en contrafase mueven la afinación de las voces izquierda y derecha
+  const cho = c.createOscillator(); cho.frequency.value = .11 + cfg.motion * .25; const chA = c.createGain(), chB = c.createGain();
+  chA.gain.value = 4 + cfg.motion * 6; chB.gain.value = -(4 + cfg.motion * 6); cho.connect(chA); cho.connect(chB); cho.start(now); oscs.push(cho);
+  const osc = (type, freq, det, gain, dest = filt, pan = 0) => {
+    const o = c.createOscillator();
+    if (type === 'soft') o.setPeriodicWave(W.saw); else if (type === 'softsq') o.setPeriodicWave(W.sq); else o.type = type;
+    o.frequency.value = freq; o.detune.value = det;
+    const g = c.createGain(); g.gain.value = gain; o.connect(g);
+    if (pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(dest); } else g.connect(dest);
+    if (pan < 0) chA.connect(o.detune); else if (pan > 0) chB.connect(o.detune);
+    o.start(now); oscs.push(o); return { o, g };
+  };
   const p = cfg.preset;
   let level = .5;
   if (p === 'custom') {
@@ -167,30 +176,44 @@ function makeVoice(key) {
       s.connect(filt); s.start(now); oscs.push(s); level = .9;
     }
   } else if (p === 'warm') {
-    iv.forEach((d, i) => { osc('sawtooth', f(base + d), -7, .16); osc('sawtooth', f(base + d), 7, .16); });
-    osc('sine', f(base - 12), 0, .35);
+    // cálido: pares de sierras suaves abiertas en estéreo + octava grave senoidal + un leve cuerpo de cuadrada
+    iv.forEach((d, i) => { osc('soft', f(base + d), -8, .19, filt, -.65); osc('soft', f(base + d), 8, .19, filt, .65); if (i === 0) osc('softsq', f(base + d), 0, .1); });
+    osc('sine', f(base - 12), 0, .38);
+    level = .52;
   } else if (p === 'bright') {
     filt.Q.value = .9;
-    iv.forEach(d => { osc('sawtooth', f(base + d), -10, .12); osc('sawtooth', f(base + d), 10, .12); osc('triangle', f(base + d + 12), 0, .1); });
-    level = .42;
+    iv.forEach((d, i) => { osc('soft', f(base + d), -11, .14, filt, -.7); osc('soft', f(base + d), 11, .14, filt, .7); osc('triangle', f(base + d + 12), i * 2, .1, filt, i % 2 ? .3 : -.3); });
+    level = .46;
   } else if (p === 'strings') {
-    const vib = c.createOscillator(); vib.frequency.value = 5.2; const vg = c.createGain(); vg.gain.value = 5 + cfg.motion * 10; vib.connect(vg); vib.start(now); oscs.push(vib);
-    iv.forEach(d => [-6, 0, 6].forEach(det => { const { o } = osc('sawtooth', f(base + d), det, .1); vg.connect(o.detune); }));
+    // cuerdas: sección de tres arcos por nota (izquierda, centro, derecha) con vibrato y ataque de arco
+    const vib = c.createOscillator(); vib.frequency.value = 5.1; const vg = c.createGain(); vg.gain.value = 5 + cfg.motion * 10; vib.connect(vg); vib.start(now); oscs.push(vib);
+    iv.forEach(d => [[-7, -.6], [0, 0], [7, .6]].forEach(([det, pan]) => { const { o } = osc('sawtooth', f(base + d), det, .095, filt, pan); vg.connect(o.detune); }));
+    const body = c.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 1500; body.Q.value = .8; body.gain.value = 3;
+    try { filt.disconnect(); } catch (e) { /* ok */ } filt.connect(body); body.connect(out);
     level = .45;
   } else if (p === 'choir') {
-    const f1 = c.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 650; f1.Q.value = 4;
-    const f2 = c.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 1100; f2.Q.value = 5;
-    const fm = c.createGain(); fm.gain.value = 1.8; f1.connect(fm); f2.connect(fm); fm.connect(filt);
-    const vib = c.createOscillator(); vib.frequency.value = 4.6; const vg = c.createGain(); vg.gain.value = 8; vib.connect(vg); vib.start(now); oscs.push(vib);
-    iv.forEach(d => [-9, 9].forEach(det => { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f(base + d + 12); o.detune.value = det; vg.connect(o.detune); const g = c.createGain(); g.gain.value = .14; o.connect(g); g.connect(f1); g.connect(f2); o.start(now); oscs.push(o); }));
+    // coro: tres formantes de vocal «a», voces repartidas en estéreo y un soplo de aire
+    const fm = c.createGain(); fm.gain.value = 1.6; fm.connect(filt);
+    const forms = [[700, 5, 1], [1150, 7, .55], [2600, 9, .22]].map(([fq, q, v]) => { const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = fq; b.Q.value = q; const g = c.createGain(); g.gain.value = v * 1.4; b.connect(g); g.connect(fm); return b; });
+    const vib = c.createOscillator(); vib.frequency.value = 4.6; const vg = c.createGain(); vg.gain.value = 9; vib.connect(vg); vib.start(now); oscs.push(vib);
+    iv.forEach((d, i) => [-10, 10].forEach((det, j) => {
+      const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f(base + d + 12); o.detune.value = det + (i - 1.5) * 2; vg.connect(o.detune);
+      const g = c.createGain(); g.gain.value = .13; o.connect(g);
+      let node = g; if (c.createStereoPanner) { const pn = c.createStereoPanner(); pn.pan.value = j ? .55 : -.55; g.connect(pn); node = pn; }
+      forms.forEach(b => node.connect(b)); o.start(now); oscs.push(o);
+    }));
+    const air = c.createBufferSource(); const nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    air.buffer = nb; air.loop = true; const ab = c.createBiquadFilter(); ab.type = 'bandpass'; ab.frequency.value = 3200; ab.Q.value = .8; const ag = c.createGain(); ag.gain.value = .025;
+    air.connect(ab); ab.connect(ag); ag.connect(filt); air.start(now); oscs.push(air);
     level = .6;
   } else if (p === 'shimmer') {
     filt.type = 'lowpass'; filt.frequency.value = 2500 + cfg.bright * 9000;
     [0, 7, 12, 19, 24].forEach((d, i) => {
-      const { g } = osc(i === 0 ? 'triangle' : 'sine', f(base + d + 12), i * 3, .13);
+      const { g } = osc(i === 0 ? 'triangle' : 'sine', f(base + d + 12), i * 3, .13, filt, i === 0 ? 0 : (i % 2 ? -.6 : .6));
       const trem = c.createOscillator(); trem.frequency.value = .3 + i * .17; const tg = c.createGain(); tg.gain.value = .07; trem.connect(tg); tg.connect(g.gain); trem.start(now); oscs.push(trem);
     });
     osc('sine', f(base), 0, .22);
+    osc('soft', f(base + 12), -6, .05, filt, -.4); osc('soft', f(base + 12), 6, .05, filt, .4);
     level = .55;
   }
   return {
@@ -219,14 +242,35 @@ async function decodeBlob(b) {
 }
 function env(c, g, t, v, a, d) { g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + d); }
 function noiseSrc(c, dur) { const b = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate); const d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = c.createBufferSource(); s.buffer = b; return s; }
-function filt(c, type, f, q = .7) { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; }
+function filt(c, type, f, q = .7, gain = 0) { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (gain) b.gain.value = gain; return b; }
+// ruido metálico (seis cuadradas inarmónicas + algo de ruido) para hi-hats y platillos con brillo real
+const metalCache = new WeakMap();
+function metalSrc(c, dur) {
+  let b = metalCache.get(c);
+  if (!b) {
+    b = c.createBuffer(1, Math.ceil(c.sampleRate * 3), c.sampleRate); const d = b.getChannelData(0), fs = [205.3, 304.4, 369.6, 522.7, 540, 800].map(f => f * 2.1);
+    for (let i = 0; i < d.length; i++) { let v = 0; for (const f of fs) v += Math.sin(2 * Math.PI * f * i / c.sampleRate) >= 0 ? 1 : -1; d[i] = v / 6 * .7 + (Math.random() * 2 - 1) * .3; }
+    metalCache.set(c, b);
+  }
+  const s = c.createBufferSource(); s.buffer = b; return s;
+}
 const HIT = {
-  kick(c, d, t) { const o = c.createOscillator(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + .13); const g = c.createGain(); env(c, g, t, 1.1, .002, .45); o.connect(g); g.connect(d); o.start(t); o.stop(t + .6); const n = noiseSrc(c, .03), ng = c.createGain(); env(c, ng, t, .25, .001, .02); n.connect(filt(c, 'highpass', 1500)).connect(ng); ng.connect(d); n.start(t); },
-  snare(c, d, t) { const o = c.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(190, t); o.frequency.exponentialRampToValueAtTime(150, t + .1); const g = c.createGain(); env(c, g, t, .5, .001, .12); o.connect(g); g.connect(d); o.start(t); o.stop(t + .2); const n = noiseSrc(c, .3), ng = c.createGain(); env(c, ng, t, .8, .001, .2); n.connect(filt(c, 'highpass', 1100)).connect(ng); ng.connect(d); n.start(t); },
-  clap(c, d, t) { for (let i = 0; i < 3; i++) { const n = noiseSrc(c, .25), g = c.createGain(); env(c, g, t + i * .011, .6, .001, i === 2 ? .18 : .012); n.connect(filt(c, 'bandpass', 1300, 1.2)).connect(g); g.connect(d); n.start(t + i * .011); } },
-  hat(c, d, t) { const n = noiseSrc(c, .1), g = c.createGain(); env(c, g, t, .35, .001, .05); n.connect(filt(c, 'highpass', 7500)).connect(g); g.connect(d); n.start(t); },
+  kick(c, d, t) {
+    const o = c.createOscillator(); o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(52, t + .07); o.frequency.exponentialRampToValueAtTime(43, t + .3); const g = c.createGain(); env(c, g, t, 1.1, .002, .46); o.connect(g); g.connect(d); o.start(t); o.stop(t + .6);
+    const o2 = c.createOscillator(); o2.frequency.setValueAtTime(330, t); o2.frequency.exponentialRampToValueAtTime(104, t + .06); const g2 = c.createGain(); env(c, g2, t, .22, .002, .1); o2.connect(g2); g2.connect(d); o2.start(t); o2.stop(t + .2);
+    const n = noiseSrc(c, .03), ng = c.createGain(); env(c, ng, t, .3, .0005, .012); n.connect(filt(c, 'bandpass', 3200, .8)).connect(ng); ng.connect(d); n.start(t);
+  },
+  snare(c, d, t) {
+    [[225, 178, 'triangle', .5], [335, 285, 'sine', .3]].forEach(([f1, f2, ty, v]) => { const o = c.createOscillator(); o.type = ty; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + .05); const g = c.createGain(); env(c, g, t, v, .001, .11); o.connect(g); g.connect(d); o.start(t); o.stop(t + .2); });
+    const n = noiseSrc(c, .3), ng = c.createGain(); env(c, ng, t, .8, .001, .2); n.connect(filt(c, 'highpass', 1400)).connect(filt(c, 'peaking', 4200, 1, 4)).connect(filt(c, 'highshelf', 9000, .7, -4)).connect(ng); ng.connect(d); n.start(t);
+  },
+  clap(c, d, t) {
+    for (let i = 0; i < 4; i++) { const n = noiseSrc(c, .3), g = c.createGain(), tt = t + i * .0105; env(c, g, tt, .55, .001, i === 3 ? .2 : .011); n.connect(filt(c, 'bandpass', 1250, 1.1)).connect(filt(c, 'highpass', 700)).connect(g); g.connect(d); n.start(tt); }
+    const r = noiseSrc(c, .4), rg = c.createGain(); env(c, rg, t + .03, .08, .005, .3); r.connect(filt(c, 'bandpass', 1800, .7)).connect(rg); rg.connect(d); r.start(t + .03);
+  },
+  hat(c, d, t) { const n = metalSrc(c), g = c.createGain(); env(c, g, t, .38, .001, .05); n.connect(filt(c, 'highpass', 7200)).connect(filt(c, 'peaking', 10000, 1, 3)).connect(g); g.connect(d); n.start(t, Math.random() * 2); n.stop(t + .12); },
   shk(c, d, t, v = .2) { const n = noiseSrc(c, .08), g = c.createGain(); env(c, g, t, v, .008, .05); n.connect(filt(c, 'bandpass', 7000, 1)).connect(g); g.connect(d); n.start(t); },
-  ohat(c, d, t, v = .26) { const n = noiseSrc(c, .5), g = c.createGain(); env(c, g, t, v, .001, .32); n.connect(filt(c, 'highpass', 6500)).connect(g); g.connect(d); n.start(t); },
+  ohat(c, d, t, v = .26) { const n = metalSrc(c), g = c.createGain(); env(c, g, t, v, .001, .32); n.connect(filt(c, 'highpass', 6600)).connect(filt(c, 'peaking', 9500, 1, 2)).connect(g); g.connect(d); n.start(t, Math.random() * 2); n.stop(t + .5); },
   scrape(c, d, t, len = .06, v = .25) { const n = noiseSrc(c, len + .05), g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + len * .7); g.gain.exponentialRampToValueAtTime(.0001, t + len); n.connect(filt(c, 'bandpass', 4200, 1.6)).connect(g); g.connect(d); n.start(t); },
   conga(c, d, t, f = 300) { const o = c.createOscillator(); o.frequency.setValueAtTime(f * 1.25, t); o.frequency.exponentialRampToValueAtTime(f, t + .03); const g = c.createGain(); env(c, g, t, .7, .001, .2); o.connect(g); g.connect(d); o.start(t); o.stop(t + .3); },
 };
@@ -234,7 +278,7 @@ function renderSpec(id, bpm) {
   const beat = 60 / bpm;
   switch (id) {
     case 'kick': case 'snare': case 'clap': case 'hat': return { dur: id === 'kick' ? .7 : .45, fn: (c, d) => HIT[id](c, d, 0) };
-    case 'crash': return { dur: 2.6, fn: (c, d) => { const n = noiseSrc(c, 2.6), g = c.createGain(); env(c, g, 0, .5, .002, 2.4); n.connect(filt(c, 'highpass', 4200)).connect(g); g.connect(d); n.start(0); } };
+    case 'crash': return { dur: 2.6, fn: (c, d) => { const n = metalSrc(c), g = c.createGain(); env(c, g, 0, .42, .002, 2.4); n.connect(filt(c, 'highpass', 3800)).connect(g); g.connect(d); n.start(0); n.stop(2.6); const m = noiseSrc(c, 2.2), mg = c.createGain(); env(c, mg, 0, .22, .002, 1.6); m.connect(filt(c, 'highpass', 6000)).connect(mg); mg.connect(d); m.start(0); } };
     case 'tom': return { dur: .7, fn: (c, d) => { const o = c.createOscillator(); o.frequency.setValueAtTime(260, 0); o.frequency.exponentialRampToValueAtTime(130, .1); const g = c.createGain(); env(c, g, 0, .9, .002, .55); o.connect(g); g.connect(d); o.start(0); o.stop(.7); } };
     case 'snap': return { dur: .3, fn: (c, d) => { const n = noiseSrc(c, .05), g = c.createGain(); env(c, g, 0, .8, .001, .03); n.connect(filt(c, 'bandpass', 2400, 2)).connect(g); g.connect(d); n.start(0); } };
     case 'bell': return { dur: 2.6, fn: (c, d) => { [[880, .5, 2.4], [2650, .2, 1.2], [1760, .15, 1.8], [4400, .06, .6]].forEach(([fq, v, dd]) => { const o = c.createOscillator(); o.frequency.value = fq; const g = c.createGain(); env(c, g, 0, v, .002, dd); o.connect(g); g.connect(d); o.start(0); o.stop(2.6); }); } };
@@ -268,8 +312,14 @@ function renderSpec(id, bpm) {
     case 'chime': return { dur: 4.2, fn: (c, d) => { let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647; const notes = [72, 74, 76, 79, 81, 84, 86, 88]; for (let i = 0; i < 11; i++) { const t = i * .2 + rnd() * .12, f = 440 * Math.pow(2, (notes[Math.floor(rnd() * notes.length)] - 69) / 12); [[1, .16], [2.76, .05]].forEach(([r, v]) => { const o = c.createOscillator(); o.frequency.value = f * r; const g = c.createGain(); env(c, g, t, v, .002, 1.7); o.connect(g); g.connect(d); o.start(t); o.stop(t + 1.8); }); } } };
     case 'stab': return { dur: 1, fn: (c, d) => { const lp = filt(c, 'lowpass', 5000, 1.2), g = c.createGain(); lp.frequency.setValueAtTime(5000, 0); lp.frequency.exponentialRampToValueAtTime(600, .35); env(c, g, 0, .32, .003, .6); lp.connect(g); g.connect(d); [60, 64, 67, 72].forEach(m => [-8, 8].forEach(det => { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12); o.detune.value = det; o.connect(lp); o.start(0); o.stop(1); })); } };
     case 'pluck': return { dur: 1.4, fn: (c, d) => { const lp = filt(c, 'lowpass', 6000, 2), g = c.createGain(); lp.frequency.setValueAtTime(6000, 0); lp.frequency.exponentialRampToValueAtTime(250, .5); env(c, g, 0, .5, .002, 1.1); lp.connect(g); g.connect(d); [-5, 5].forEach(det => { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 220; o.detune.value = det; o.connect(lp); o.start(0); o.stop(1.4); }); } };
-    case 'bass': return { dur: 1.6, fn: (c, d) => { const lp = filt(c, 'lowpass', 700), g = c.createGain(); env(c, g, 0, .8, .005, 1.3); lp.connect(g); g.connect(d); [['sine', .6], ['square', .15]].forEach(([t, v]) => { const o = c.createOscillator(); o.type = t; o.frequency.value = 55; const og = c.createGain(); og.gain.value = v; o.connect(og); og.connect(lp); o.start(0); o.stop(1.6); }); } };
-    case 'vox': return { dur: 1.9, fn: (c, d) => { const g = c.createGain(); g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(.5, .1); g.gain.setValueAtTime(.5, 1.3); g.gain.linearRampToValueAtTime(0, 1.8); g.connect(d); const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 261.6; const vib = c.createOscillator(); vib.frequency.value = 5; const vg = c.createGain(); vg.gain.value = 6; vib.connect(vg); vg.connect(o.detune); vib.start(0); vib.stop(1.9); [[800, 6, 1], [1150, 8, .6], [2900, 10, .25]].forEach(([f, q, v]) => { const bp = filt(c, 'bandpass', f, q), bg = c.createGain(); bg.gain.value = v * 2.2; o.connect(bp); bp.connect(bg); bg.connect(g); }); o.start(0); o.stop(1.9); } };
+    case 'bass': return { dur: 1.6, fn: (c, d) => { const lp = filt(c, 'lowpass', 2200, 2), g = c.createGain(); lp.frequency.setValueAtTime(2200, 0); lp.frequency.exponentialRampToValueAtTime(420, .25); env(c, g, 0, .8, .005, 1.3); lp.connect(g); g.connect(d); [['sine', .6, 0], ['sawtooth', .2, -6], ['square', .12, 6]].forEach(([t, v, det]) => { const o = c.createOscillator(); o.type = t; o.frequency.value = 55; o.detune.value = det; const og = c.createGain(); og.gain.value = v; o.connect(og); og.connect(lp); o.start(0); o.stop(1.6); }); } };
+    case 'vox': return { dur: 1.9, fn: (c, d) => {
+      const g = c.createGain(); g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(.5, .12); g.gain.setValueAtTime(.5, 1.3); g.gain.linearRampToValueAtTime(0, 1.8); g.connect(d);
+      const vib = c.createOscillator(); vib.frequency.value = 5; const vg = c.createGain(); vg.gain.setValueAtTime(0, 0); vg.gain.linearRampToValueAtTime(14, .6); vib.connect(vg); vib.start(0); vib.stop(1.9);
+      const forms = [[730, 7, 1], [1090, 9, .5], [2440, 12, .3], [3400, 14, .12]].map(([f, q, v]) => { const bp = filt(c, 'bandpass', f, q), bg = c.createGain(); bg.gain.value = v * 2.4; bp.connect(bg); bg.connect(g); return bp; });
+      [-5, 5].forEach(det => { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 261.6; o.detune.value = det; vg.connect(o.detune); forms.forEach(b => o.connect(b)); o.start(0); o.stop(1.9); });
+      const br = noiseSrc(c, 1.9), bg = c.createGain(); bg.gain.value = .03; br.connect(filt(c, 'bandpass', 2600, 1)).connect(bg); bg.connect(g); br.start(0);
+    } };
     case 'dembow': return { dur: beat * 8, loop: true, fn: (c, d) => { for (let i = 0; i < 32; i++) { const t = i * beat / 4, s16 = i % 16; if (s16 % 4 === 0) HIT.kick(c, d, t); if ([3, 6, 11, 14].includes(s16)) HIT.snare(c, d, t); if (s16 % 2 === 0) HIT.hat(c, d, t); } } };
     case 'house': return { dur: beat * 8, loop: true, fn: (c, d) => { for (let i = 0; i < 32; i++) { const t = i * beat / 4, s16 = i % 16; if (s16 % 4 === 0) HIT.kick(c, d, t); if (s16 === 4 || s16 === 12) HIT.clap(c, d, t); if (s16 % 4 === 2) HIT.ohat(c, d, t, .18); else if (s16 % 2) HIT.shk(c, d, t, .1); } } };
     case 'bachata': return { dur: beat * 8, loop: true, fn: (c, d) => { for (let i = 0; i < 32; i++) { const t = i * beat / 4, s16 = i % 16; if (s16 % 2 === 0) HIT.scrape(c, d, t, s16 % 4 === 0 ? .1 : .05, s16 % 4 === 0 ? .3 : .2); if ([0, 2, 4, 8, 10, 12].includes(s16)) HIT.conga(c, d, t, 520); if (s16 === 6 || s16 === 14) HIT.conga(c, d, t, 360); } } };
@@ -297,9 +347,29 @@ async function cellBuffer(cell) {
     if (bufCache.has(key)) return bufCache.get(key);
     const b = await blobs.get(key).catch(() => null);
     if (!b) return null;
-    const buf = await decodeBlob(b); bufCache.set(key, buf); return buf;
+    const buf = tidy(await decodeBlob(b)); bufCache.set(key, buf); return buf;
   }
   return cell.sound ? builtinBuffer(cell.sound) : null;
+}
+/** Muestras propias listas para tocar: quita el silencio del principio y del final y sube las grabaciones bajas. */
+function tidy(buf) {
+  try {
+    const ch = buf.numberOfChannels, sr = buf.sampleRate, len = buf.length; let pk = 0;
+    for (let c = 0; c < ch; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) { const a = Math.abs(d[i]); if (a > pk) pk = a; } }
+    if (!pk) return buf;
+    const chans = Array.from({ length: ch }, (_, c) => buf.getChannelData(c)), th = Math.max(pk * .03, .0015), lvl = i => { let m = 0; for (const d of chans) m = Math.max(m, Math.abs(d[i])); return m; };
+    let a = 0; while (a < len && lvl(a) < th) a++;
+    let z = len - 1; while (z > a && lvl(z) < th * .5) z--;
+    a = Math.max(0, a - Math.floor(sr * .006)); z = Math.min(len - 1, z + Math.floor(sr * .08));
+    const gain = pk < .45 ? Math.min(8, .89 / pk) : 1;
+    if (a < sr * .02 && len - z < sr * .1 && gain === 1) return buf;
+    const n = z - a + 1, out = engine.ctx.createBuffer(ch, n, sr), fi = Math.min(n, Math.floor(sr * .003)), fo = Math.min(n, Math.floor(sr * .02));
+    for (let c = 0; c < ch; c++) {
+      const s0 = buf.getChannelData(c), d = out.getChannelData(c);
+      for (let i = 0; i < n; i++) d[i] = s0[a + i] * gain * (i < fi ? i / fi : 1) * (i > n - fo ? (n - i) / fo : 1);
+    }
+    return out;
+  } catch (e) { return buf; }
 }
 const fxOf = cell => Object.assign({}, CELL_FX, cell.fx || {});
 function reversed(buf, key) {
@@ -399,11 +469,13 @@ async function recordInput({ maxSec = 60, onLevel } = {}) {
   if (!window.MediaRecorder) throw new Error('Este navegador no permite grabar');
   const m = await mic.open();
   const mime = pickMime(); const chunks = [];
-  const r = new MediaRecorder(m.stream, mime ? { mimeType: mime } : undefined);
+  // se graba la señal ya procesada (con la ganancia de entrada elegida en Ajustes)
+  let dst = null; try { dst = m.ctx.createMediaStreamDestination(); dst.channelCount = 1; m.source.connect(dst); } catch (e) { dst = null; }
+  const r = new MediaRecorder(dst ? dst.stream : m.stream, mime ? { mimeType: mime } : undefined);
   r.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
   const an = m.ctx.createAnalyser(); an.fftSize = 1024; m.source.connect(an); const buf = new Float32Array(an.fftSize);
   let raf = 0; const loop = () => { an.getFloatTimeDomainData(buf); let pk = 0; for (const v of buf) pk = Math.max(pk, Math.abs(v)); onLevel && onLevel(pk); raf = requestAnimationFrame(loop); }; loop();
-  const done = new Promise(res => { r.onstop = () => { cancelAnimationFrame(raf); try { m.source.disconnect(an); } catch (e) { /* ok */ } mic.close(); res(new Blob(chunks, { type: r.mimeType || mime || 'audio/webm' })); }; });
+  const done = new Promise(res => { r.onstop = () => { cancelAnimationFrame(raf); try { m.source.disconnect(an); if (dst) m.source.disconnect(dst); } catch (e) { /* ok */ } mic.close(); res(new Blob(chunks, { type: r.mimeType || mime || 'audio/webm' })); }; });
   r.start(250);
   const timer = setTimeout(() => { if (r.state === 'recording') r.stop(); }, maxSec * 1000);
   return { stop() { clearTimeout(timer); if (r.state === 'recording') r.stop(); return done; }, done, t0: performance.now() };
@@ -459,8 +531,8 @@ export const pad = {
   fx: fxOf,
   setFx(cell, p) { cell.fx = Object.assign({}, cell.fx || {}, p); save(); liveFx(cell); },
   resetFx(cell) { delete cell.fx; cell.vol = .9; cell.pitch = 0; save(); liveFx(cell); },
-  async setCellAudio(cell, blob, name) { await blobs.put('pad:cell:' + cell.id, blob); bufCache.delete('pad:cell:' + cell.id); Object.assign(cell, { custom: true, sound: null, name: cell.name || name || 'Mi audio' }); save(); emit(); },
-  async clearCell(cell) { stopCell(cell.id); await blobs.del('pad:cell:' + cell.id).catch(() => {}); bufCache.delete('pad:cell:' + cell.id); Object.assign(cell, { custom: false, sound: null, name: '' }); save(); emit(); },
+  async setCellAudio(cell, blob, name) { await blobs.put('pad:cell:' + cell.id, blob); bufCache.delete('pad:cell:' + cell.id); bufCache.delete('pad:cell:' + cell.id + ':rev'); Object.assign(cell, { custom: true, sound: null, name: cell.name || name || 'Mi audio' }); save(); emit(); },
+  async clearCell(cell) { stopCell(cell.id); await blobs.del('pad:cell:' + cell.id).catch(() => {}); bufCache.delete('pad:cell:' + cell.id); bufCache.delete('pad:cell:' + cell.id + ':rev'); Object.assign(cell, { custom: false, sound: null, name: '' }); save(); emit(); },
   setBuiltin(cell, id) { stopCell(cell.id); Object.assign(cell, { custom: false, sound: id, name: BUILTIN[id].name, color: BUILTIN[id].color, mode: BUILTIN[id].mode }); save(); emit(); },
   async setAmbientAudio(blob) { await blobs.put('pad:ambient', blob); await loadCustomAmbient(); if (cfg.preset === 'custom') this.refreshVoice(); emit(); },
   async loadAmbient() { return loadCustomAmbient(); },

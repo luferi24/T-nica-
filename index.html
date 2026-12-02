@@ -24,7 +24,12 @@
       var r = document.documentElement;
       var mode = s.mode || 'auto';
       if (mode === 'auto') mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      r.dataset.theme = s.theme || (s.onboarded ? 'apple' : 'future');
+      // Apple Music vuelve a ser el diseño de inicio (una sola vez; luego se respeta lo que elijas en Ajustes)
+      if (!localStorage.getItem('tonica.apple.v2')) {
+        localStorage.setItem('tonica.apple.v2', '1');
+        if (s.theme === 'future') { s.theme = 'apple'; localStorage.setItem('tonica.settings', JSON.stringify(s)); }
+      }
+      r.dataset.theme = s.theme || 'apple';
       r.dataset.mode = mode;
       r.dataset.bg = s.background || 'default';
       if (s.textScale) r.style.setProperty('--ts', s.textScale);

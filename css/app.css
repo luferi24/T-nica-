@@ -5,7 +5,7 @@
    ========================================================================== */
 
 :root {
-  --app-v: "1.9.0"; /* debe coincidir con APP_V en js/app.js */
+  --app-v: "1.10.0"; /* debe coincidir con APP_V en js/app.js */
   --ts: 1;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -1744,3 +1744,12 @@ textarea.field { height: auto; min-height: 120px; padding: 12px 14px; line-heigh
   #ambient i, .amb-holo .shards { animation: none !important; }
   *, *::before, *::after { transition-duration: 1ms !important; }
 }
+
+/* ---------- Medidor de micrófono (Ajustes) ---------- */
+.mic-test { background: var(--surface); border-radius: 16px; padding: 16px; }
+.mic-meter { position: relative; height: 14px; border-radius: 8px; overflow: hidden; background: linear-gradient(90deg, color-mix(in srgb, var(--green) 18%, transparent) 0 70%, color-mix(in srgb, var(--orange) 22%, transparent) 70% 90%, color-mix(in srgb, var(--red) 25%, transparent) 90%); }
+.mic-meter-fill { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: var(--label-3); border-radius: 8px; transition: transform .06s linear; }
+.mic-meter.ok .mic-meter-fill { background: var(--green); }
+.mic-meter.clip .mic-meter-fill { background: var(--red); }
+.mic-meter-peak { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; left: 0; background: var(--label); border-radius: 2px; opacity: .8; }
+.mic-meter-db { margin-top: 8px; font-variant-numeric: tabular-nums; font-weight: 600; font-size: .95em; }
