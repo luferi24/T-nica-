@@ -17,7 +17,7 @@ function save(key, v) {
 
 /* ---------- Ajustes ---------- */
 export const DEFAULTS = {
-  theme: 'apple',          // apple | studio | minimal | stage
+  theme: 'future',         // future | apple | studio | minimal | stage | graphite | aluminum | analog
   mode: 'auto',            // auto | light | dark
   accent: '',              // '' = el del diseño
   textScale: 1,

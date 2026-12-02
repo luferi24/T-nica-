@@ -356,7 +356,7 @@ function rtaView() {
   canvas.addEventListener('pointerdown', e => {
     const now = performance.now();
     if (now - lastTap < 300) { cursor = null; lastTap = 0; return; }
-    lastTap = now; canvas.setPointerCapture(e.pointerId); setCursor(e);
+    lastTap = now; try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* ok */ } setCursor(e);
   });
   canvas.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') { if (canvas.hasPointerCapture(e.pointerId)) setCursor(e); } });
 

@@ -45,7 +45,7 @@ export function ruler({ min, max, value, step = 1, px = 14, major = 5, onInput, 
     if (commit) onChange && onChange(snapped);
   }
   let x0 = null, v0 = 0, lastX = 0, vel = 0, lastT = 0, anim = 0;
-  rl.addEventListener('pointerdown', e => { cancelAnimationFrame(anim); x0 = e.clientX; v0 = v; lastX = e.clientX; lastT = performance.now(); vel = 0; rl.setPointerCapture(e.pointerId); });
+  rl.addEventListener('pointerdown', e => { cancelAnimationFrame(anim); x0 = e.clientX; v0 = v; lastX = e.clientX; lastT = performance.now(); vel = 0; try { rl.setPointerCapture(e.pointerId); } catch (x) { /* ok */ } });
   rl.addEventListener('pointermove', e => {
     if (x0 == null) return;
     const now = performance.now(); vel = (e.clientX - lastX) / Math.max(1, now - lastT); lastX = e.clientX; lastT = now;
@@ -57,7 +57,7 @@ export function ruler({ min, max, value, step = 1, px = 14, major = 5, onInput, 
     const glide = () => { if (Math.abs(sp) < step * .05) { set(v, true); return; } set(v + sp, false); sp *= .9; anim = requestAnimationFrame(glide); };
     if (Math.abs(vel) > .3) glide(); else set(v, true);
   };
-  rl.addEventListener('pointerup', up); rl.addEventListener('pointercancel', up);
+  rl.addEventListener('pointerup', up); rl.addEventListener('pointercancel', up); rl.addEventListener('lostpointercapture', up);
   rl.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') set(v - step, true); if (e.key === 'ArrowRight') set(v + step, true); });
   new ResizeObserver(draw).observe(rl);
   requestAnimationFrame(draw);

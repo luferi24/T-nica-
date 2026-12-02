@@ -285,6 +285,45 @@ function consola(dark, acc) {
   return { base: dark ? '#0f1013' : '#e8e9ed', svg: svg(defs, body) };
 }
 
+/* ---------- Holográfico: portal de cristal con estelas radiales y destellos iridiscentes ---------- */
+function holo(dark, acc) {
+  const r = rng(91), cx = 195, cy = 470;
+  const base = dark ? '#05060A' : '#EEF0F6';
+  const iri = ['#6DF2FF', '#C18CFF', '#FF7AD9', '#FFD36D', '#B8FF8A'];
+  let defs = `<filter id='b18' x='-50%' y='-50%' width='200%' height='200%'><feGaussianBlur stdDeviation='14'/></filter><filter id='b3' x='-20%' y='-20%' width='140%' height='140%'><feGaussianBlur stdDeviation='2.2'/></filter>`;
+  iri.forEach((c, i) => { defs += `<linearGradient id='e${i}' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${c}'/><stop offset='.5' stop-color='${iri[(i + 1) % 5]}'/><stop offset='1' stop-color='${iri[(i + 3) % 5]}'/></linearGradient>`; });
+  defs += `<linearGradient id='pet' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='${dark ? '#8A93AA' : '#FFFFFF'}' stop-opacity='0'/><stop offset='.45' stop-color='${dark ? '#9AA3BB' : '#FFFFFF'}' stop-opacity='.55'/><stop offset='1' stop-color='${dark ? '#3A4052' : '#C8CEDF'}' stop-opacity='0'/></linearGradient>`
+    + `<radialGradient id='core' cx='.5' cy='.56' r='.28'><stop offset='0' stop-color='${acc}' stop-opacity='${dark ? .16 : .12}'/><stop offset='1' stop-color='${acc}' stop-opacity='0'/></radialGradient>`
+    + `<radialGradient id='vig' cx='.5' cy='.56' r='.7'><stop offset='.5' stop-color='${base}' stop-opacity='0'/><stop offset='1' stop-color='${dark ? '#000' : '#E2E6F0'}' stop-opacity='${dark ? .85 : .5}'/></radialGradient>`;
+  const P = (ang, rad) => [cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad * 1.08];
+  const path = pts => 'M' + pts.map(q => f(q[0]) + ' ' + f(q[1])).join('L') + 'Z';
+  // 1) estelas radiales difuminadas (sensación de movimiento)
+  let petals = '';
+  for (let i = 0; i < 46; i++) {
+    const a = i / 46 * Math.PI * 2 + (r() - .5) * .12, r0 = 90 + r() * 40, r1 = 260 + r() * 260, w = .05 + r() * .08;
+    const col = r() < .3 ? `url(#e${Math.floor(r() * 5)})` : 'url(#pet)';
+    petals += `<path d='${path([P(a - w * .4, r0), P(a - w, r1), P(a + w, r1), P(a + w * .4, r0)])}' fill='${col}' fill-opacity='${o((dark ? .22 : .3) + r() * .3)}' transform='rotate(0)'/>`;
+  }
+  // 2) anillo de cristales con bordes iridiscentes
+  let ring = '';
+  for (let i = 0; i < 34; i++) {
+    const a = r() * Math.PI * 2, rad = 120 + (r() - .5) * 46, sz = 18 + r() * 46, rot = a + (r() - .5) * 1.6;
+    const [x, y] = P(a, rad);
+    const pts = [[x, y], [x + Math.cos(rot) * sz, y + Math.sin(rot) * sz], [x + Math.cos(rot + 2.1) * sz * .7, y + Math.sin(rot + 2.1) * sz * .7]];
+    if (r() < .5) pts.push([x + Math.cos(rot + 1) * sz * .9, y + Math.sin(rot + 1) * sz * .9]);
+    ring += `<path d='${path(pts)}' fill='${dark ? '#12141C' : '#FFFFFF'}' fill-opacity='${o(dark ? .55 : .5)}' stroke='url(#e${Math.floor(r() * 5)})' stroke-width='${o(.8 + r() * 1.2)}' stroke-opacity='${o((dark ? .45 : .55) + r() * .35)}'/>`;
+  }
+  // 3) destellos nítidos (bordes de luz)
+  let glint = '';
+  for (let i = 0; i < 9; i++) {
+    const a = r() * Math.PI * 2, rad = 110 + r() * 40, len = .25 + r() * .5;
+    const [x0, y0] = P(a, rad), [x1, y1] = P(a + len, rad + (r() - .5) * 20);
+    glint += `<path d='M${f(x0)} ${f(y0)}Q${f(cx + Math.cos(a + len / 2) * (rad + 18))} ${f(cy + Math.sin(a + len / 2) * (rad + 18) * 1.08)} ${f(x1)} ${f(y1)}' fill='none' stroke='url(#e${i % 5})' stroke-width='${o(1.2 + r() * 1.6)}' stroke-linecap='round' stroke-opacity='.9'/>`;
+  }
+  const body = rect(base) + `<g filter='url(#b18)'>${petals}</g>` + rect('url(#core)') + `<g filter='url(#b3)' opacity='.85'>${ring}</g>` + `<g opacity='${dark ? .75 : .6}'>${ring}</g>` + glint + rect('url(#vig)');
+  return { base, svg: svg(defs, body) };
+}
+
 export const ART = {
   ondas: { name: 'Ondas', draw: ondas },
   espectro: { name: 'Espectro', draw: espectro },
@@ -295,6 +334,7 @@ export const ART = {
   acustico: { name: 'Estudio acústico', draw: acustico },
   madera: { name: 'Madera', draw: madera },
   consola: { name: 'Consola', draw: consola },
+  holo: { name: 'Holográfico', draw: holo },
 };
 
 /** Devuelve { base, url } del fondo pedido (en memoria tras la primera vez). */

@@ -1,5 +1,5 @@
 // Canciones: biblioteca, importar (archivo o enlace), análisis, letras, traducción y reproductor.
-import { h, ic, sheet, actionSheet, alertDialog, confirmDialog, promptDialog, toast, row, segmented, chips, slider, emptyState, tip, fmtTime, saveFile, copyText, pickFile, clamp, $, uid, closeAllSheets } from '../ui.js';
+import { h, ic, sheet, actionSheet, alertDialog, confirmDialog, promptDialog, toast, row, segmented, chips, slider, emptyState, tip, fmtTime, saveFile, copyText, pickFile, clamp, $, uid, closeAllSheets, capturePointer } from '../ui.js';
 import { scaffold } from '../app.js';
 import { settings, bus, songsDB, blobs } from '../store.js';
 import { player, songThumb, exportMix } from '../player.js';
@@ -350,9 +350,11 @@ function buildPlayer(song) {
   }
   let dragging = false;
   const seekFromX = x => { const r = bar.getBoundingClientRect(); return clamp((x - r.left) / r.width, 0, 1) * (T.duration || 0); };
-  bar.addEventListener('pointerdown', e => { dragging = true; bar.setPointerCapture(e.pointerId); paintTime(seekFromX(e.clientX)); });
+  bar.addEventListener('pointerdown', e => { dragging = true; capturePointer(bar, e.pointerId); paintTime(seekFromX(e.clientX)); });
   bar.addEventListener('pointermove', e => { if (dragging) paintTime(seekFromX(e.clientX)); });
   bar.addEventListener('pointerup', e => { if (!dragging) return; dragging = false; T.seek(seekFromX(e.clientX)); });
+  // si el sistema interrumpe el gesto, la barra vuelve a seguir la canción (antes se quedaba congelada)
+  ['pointercancel', 'lostpointercapture'].forEach(ev => bar.addEventListener(ev, () => { if (dragging) { dragging = false; paintTime(T.time); } }));
   function paintTime(t) {
     const d = T.duration || 0;
     fill.style.width = (d ? t / d * 100 : 0) + '%';

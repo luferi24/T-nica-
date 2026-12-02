@@ -1,5 +1,5 @@
 // Estudio: proyectos (progresiones por secciones), buscador de acordes y metrónomo.
-import { h, ic, section, row, segmented, chips, sheet, actionSheet, promptDialog, confirmDialog, toast, slider, emptyState, tip, saveFile, copyText, onLongPress, uid, clamp } from '../ui.js';
+import { h, ic, section, row, segmented, chips, sheet, actionSheet, promptDialog, confirmDialog, toast, slider, emptyState, tip, saveFile, copyText, onLongPress, uid, clamp, dragGhost, trackPointer } from '../ui.js';
 import { scaffold } from '../app.js';
 import { settings, bus, projects } from '../store.js';
 import { cover } from '../covers.js';
@@ -263,11 +263,10 @@ export function projectPage({ id }, nav) {
     const grid = h('div.bars');
     s.bars.forEach((b, bi) => {
       const isSel = sel && sel.s === si && sel.b === bi;
-      const cell = h('button.bar-cell' + (b.chords.length ? '' : '.empty') + (isSel ? '.sel' : ''), { type: 'button', dataset: { si, bi }, onclick: () => { sel = { s: si, b: bi }; paintSections(); if (b.chords[0]) { unlock(); playChord(p.inst, chordMidis(b.chords[0], 48), { dir: 'down', dur: 1.2, vel: .6 }); } } },
+      const cell = h('button.bar-cell' + (b.chords.length ? '' : '.empty') + (isSel ? '.sel' : ''), { type: 'button', dataset: { si, bi }, onclick: () => { if (cell._noClick) { cell._noClick = false; return; } sel = { s: si, b: bi }; paintSections(); if (b.chords[0]) { unlock(); playChord(p.inst, chordMidis(b.chords[0], 48), { dir: 'down', dur: 1.2, vel: .6 }); } } },
         h('span.bn', String(bi + 1)), ...(b.chords.length ? b.chords.map(c => h('span', cn(c))) : [h('span', '+')]));
       if (b.chords.length && settings.get('degrees')) cell.title = b.chords.map(c => degreeOf(c, p.key, p.mode)).join(' · ');
-      onLongPress(cell, e => barMenu(si, bi, e));
-      enableChordDrag(cell, si, bi);
+      barGesture(cell, si, bi);
       grid.appendChild(cell);
     });
     grid.appendChild(h('button.bar-cell.empty', { type: 'button', 'aria-label': 'Agregar compás', onclick: () => { s.bars.push({ chords: [] }); sel = { s: si, b: s.bars.length - 1 }; save(); paintSections(); } }, ic('plus')));
@@ -311,7 +310,7 @@ export function projectPage({ id }, nav) {
   // Arrastrar secciones
   function enableSectionDrag(handle, card, si) {
     handle.addEventListener('pointerdown', e => {
-      e.preventDefault(); handle.setPointerCapture(e.pointerId);
+      e.preventDefault();
       const cards = [...secHost.querySelectorAll('.section-card')];
       const rects = cards.map(c => c.getBoundingClientRect());
       const y0 = e.clientY; let target = si;
@@ -324,54 +323,56 @@ export function projectPage({ id }, nav) {
         const sr = sc.scroller.getBoundingClientRect();
         if (ev.clientY < sr.top + 80) sc.scroller.scrollTop -= 8; else if (ev.clientY > sr.bottom - 200) sc.scroller.scrollTop += 8;
       };
-      const up = () => {
-        handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
+      const finish = commit => {
         cards.forEach(c => { c.style.transform = ''; c.style.transition = ''; }); card.classList.remove('dragging');
-        if (target !== si) { const [m] = p.sections.splice(si, 1); p.sections.splice(target, 0, m); sel = null; save(); }
+        if (commit && target !== si) { const [m] = p.sections.splice(si, 1); p.sections.splice(target, 0, m); sel = null; save(); }
         paintSections();
       };
-      handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+      const tr = trackPointer(e, { move, up: () => finish(true), cancel: () => finish(false) });
+      tr.lockScroll();
     });
   }
-  // Arrastrar acordes entre compases (mantener presionado y mover)
-  function enableChordDrag(cell, si, bi) {
-    let timer = null, ghost = null, x0 = 0, y0 = 0, over = null;
+  // Mantener presionado un compás: si sueltas sin moverte se abre su menú;
+  // si lo arrastras a otro compás, se intercambian los acordes. Un solo gesto, sin fichas que se queden pegadas.
+  function barGesture(cell, si, bi) {
+    cell.addEventListener('contextmenu', e => e.preventDefault());
     cell.addEventListener('pointerdown', e => {
-      const b = p.sections[si].bars[bi]; if (!b.chords.length) return;
-      x0 = e.clientX; y0 = e.clientY;
+      if (e.button > 0) return;
+      const b = p.sections[si].bars[bi], x0 = e.clientX, y0 = e.clientY;
+      let lifted = false, moved = false, over = null, timer = 0;
+      const clearOver = () => { if (over) over.classList.remove('drop-target'); over = null; };
+      const reset = () => { clearTimeout(timer); dragGhost.hide(); clearOver(); cell.classList.remove('lifted'); };
+      const tr = trackPointer(e, {
+        move(ev) {
+          const d = Math.hypot(ev.clientX - x0, ev.clientY - y0);
+          if (!lifted) { if (d > 8) { tr.stop(); reset(); } return; }
+          if (d > 10) moved = true;
+          if (!b.chords.length) return;
+          dragGhost.move(ev.clientX, ev.clientY);
+          const el = document.elementFromPoint(ev.clientX, ev.clientY);
+          const tgt = el && el.closest('.bar-cell[data-bi]');
+          if (tgt !== over) { clearOver(); over = tgt && tgt !== cell ? tgt : null; if (over) over.classList.add('drop-target'); }
+        },
+        up() {
+          const target = over; reset();
+          if (!lifted) return;               // toque normal: lo maneja el clic
+          if (target) {
+            cell._noClick = true;
+            const ts = +target.dataset.si, tb = +target.dataset.bi;
+            const A = p.sections[si].bars[bi], B = p.sections[ts].bars[tb];
+            const tmp = A.chords; A.chords = B.chords; B.chords = tmp;
+            sel = { s: ts, b: tb }; save(); paintSections(); toast('Acorde movido', { ms: 900 });
+          } else if (!moved) { cell._noClick = true; sel = { s: si, b: bi }; paintSections(); barMenu(si, bi); }
+          else cell._noClick = true;
+        },
+        cancel: reset,
+      });
       timer = setTimeout(() => {
-        timer = null;
-        ghost = h('div.drag-ghost.chip.on', { style: `left:${x0 - 30}px;top:${y0 - 40}px;height:44px;font-size:1.05em` }, b.chords.map(cn).join(' / '));
-        document.body.appendChild(ghost); cell.setPointerCapture(e.pointerId);
+        lifted = true; tr.lockScroll(); cell.classList.add('lifted');
         try { navigator.vibrate && navigator.vibrate(10); } catch (x) { /* ok */ }
+        if (b.chords.length) dragGhost.show(b.chords.map(cn).join(' / '), x0, y0);
       }, 380);
     });
-    cell.addEventListener('pointermove', e => {
-      if (timer && (Math.abs(e.clientX - x0) > 8 || Math.abs(e.clientY - y0) > 8)) { clearTimeout(timer); timer = null; }
-      if (!ghost) return;
-      e.preventDefault();
-      ghost.style.left = e.clientX - 30 + 'px'; ghost.style.top = e.clientY - 40 + 'px';
-      ghost.style.visibility = 'hidden'; const el = document.elementFromPoint(e.clientX, e.clientY); ghost.style.visibility = '';
-      const tgt = el && el.closest('.bar-cell[data-bi]');
-      if (over && over !== tgt) over.classList.remove('drop-target');
-      over = tgt; if (over) over.classList.add('drop-target');
-    });
-    const end = () => {
-      clearTimeout(timer); timer = null;
-      if (!ghost) return;
-      ghost.remove(); ghost = null;
-      if (over) {
-        over.classList.remove('drop-target');
-        const ts = +over.dataset.si, tb = +over.dataset.bi;
-        if (!(ts === si && tb === bi)) {
-          const A = p.sections[si].bars[bi], B = p.sections[ts].bars[tb];
-          const tmp = A.chords; A.chords = B.chords; B.chords = tmp;
-          sel = { s: ts, b: tb }; save(); paintSections(); toast('Acorde movido', { ms: 900 });
-        }
-        over = null;
-      }
-    };
-    cell.addEventListener('pointerup', end); cell.addEventListener('pointercancel', end);
   }
 
   // ---- melodía por pasos

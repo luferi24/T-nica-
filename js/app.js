@@ -1,8 +1,9 @@
 // Tónica — arranque, navegación por pestañas (pilas estilo iOS), barra flotante y mini reproductor.
-import { h, ic, toast, closeAllSheets, $ } from './ui.js';
+import { h, ic, toast, closeAllSheets, $, dragGhost } from './ui.js';
 import { settings, bus, progress, requestPersistence } from './store.js';
 import { unlock, metronome, engine, mic } from './audio.js';
 import { artFor, grain } from './backgrounds.js';
+import { mountAmbient, paintAmbient } from './ambient.js';
 
 export const TABS = [
   { id: 'inicio', label: 'Inicio', icon: 'home' },
@@ -152,6 +153,7 @@ export const nav = {
   get tab() { return state.tab; },
   current() { const st = state.stacks[state.tab] || []; return st[st.length - 1]; },
   async go(path, params = {}) {
+    dragGhost.hide();
     path = String(path || 'inicio').replace(/^#?\/?/, '').replace(/\/$/, '');
     if (path === 'ajustes') return openSettings(params.section);
     closeAllSheets();
@@ -377,6 +379,7 @@ export function applyAppearance() {
     r.style.setProperty('--bg-pos', '0 0, center top');
     r.dataset.art = '';
   } else { ['--bg-image', '--bg-base', '--bg-size', '--bg-pos'].forEach(k => r.style.removeProperty(k)); delete r.dataset.art; }
+  paintAmbient();
   requestAnimationFrame(() => {
     const bg = getComputedStyle(document.body).backgroundColor;
     let meta = document.querySelector('meta[name=theme-color]');
@@ -438,7 +441,7 @@ function parseHash() {
   if (qs) qs.split('&').forEach(kv => { const [k, v] = kv.split('='); if (k) params[k] = decodeURIComponent(v || ''); });
   return { path, params };
 }
-const APP_V = '1.8.0'; // también en css/app.css (--app-v) y sw.js
+const APP_V = '1.9.0'; // también en css/app.css (--app-v) y sw.js
 function selfHeal() {
   // si la hoja de estilos no es de esta versión (caché vieja), se vacía la caché y se recarga una sola vez
   if (location.protocol !== 'https:' || !('caches' in window)) return false;
@@ -474,9 +477,24 @@ function fitScreen() {
 }
 fitScreen();
 addEventListener('resize', fitScreen); addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
+// Diseño Futurista: se estrena una vez, con la opción de volver al anterior
+function offerFuture() {
+  try {
+    if (localStorage.getItem('tonica.future.v1')) return;
+    localStorage.setItem('tonica.future.v1', '1');
+    const raw = JSON.parse(localStorage.getItem('tonica.settings') || '{}');
+    if (!raw.onboarded) return; // instalación nueva: ya empieza con el diseño Futurista
+    const prev = raw.theme || 'apple';
+    if (prev === 'future') return;
+    settings.set('theme', 'future');
+    setTimeout(() => toast('Nuevo diseño Futurista · toca aquí para volver al anterior', { icon: 'sparkles', ms: 9000, onClick: () => settings.set('theme', prev) }), 1400);
+  } catch (e) { /* nada */ }
+}
 async function boot() {
   if (selfHeal()) return;
   registerSW();
+  mountAmbient(document.getElementById('app'));
+  offerFuture();
   applyAppearance();
   buildDock();
   const start = parseHash();
